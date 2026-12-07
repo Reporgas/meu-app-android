@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="synapse_settings" />
+        <exclude domain="file" path="synapse_memory.json" />
+    </cloud-backup>
+</data-extraction-rules>
