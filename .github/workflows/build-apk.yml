@@ -1,8 +1,10 @@
-name: Build APK
+name: Build Synapse APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
   workflow_dispatch:
 
 jobs:
@@ -10,25 +12,26 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar código
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Configurar Java 17
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
           java-version: '17'
+          distribution: 'temurin'
 
-      - name: Configurar Gradle
+      - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Compilar APK Debug
-        run: gradle assembleDebug
+      - name: Build Debug APK
+        run: gradle assembleDebug --stacktrace
 
-      - name: Disponibilizar APK para download
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: meu-app-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: synapse-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 30
