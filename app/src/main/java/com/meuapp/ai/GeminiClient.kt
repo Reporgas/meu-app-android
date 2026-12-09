@@ -16,12 +16,19 @@ import java.net.URLEncoder
  */
 class GeminiClient {
 
-    suspend fun generate(apiKey: String, history: List<ChatMessage>, userText: String, facts: List<String>): Result<String> =
+    suspend fun generate(
+        apiKey: String,
+        history: List<ChatMessage>,
+        userText: String,
+        facts: List<String>,
+        model: String = "gemini-4-neon",
+        extraSystem: String = ""
+    ): Result<String> =
         withContext(Dispatchers.IO) {
             try {
                 val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
                 val url = URL(
-                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$encodedKey"
+                    "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$encodedKey"
                 )
                 val contextText = buildString {
                     append("Você é o Synapse, um assistente pessoal no celular do usuário. ")
@@ -32,6 +39,7 @@ class GeminiClient {
                         append(facts.joinToString("; "))
                         append(". ")
                     }
+                    if (extraSystem.isNotBlank()) append("\n").append(extraSystem)
                     append("Conversa recente:\n")
                     history.takeLast(10).forEach { append(it.role).append(": ").append(it.text).append("\n") }
                     append("user: ").append(userText)
