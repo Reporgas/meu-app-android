@@ -8,9 +8,10 @@ import com.meuapp.web.WebUrl
  *
  * Automatic mode NEVER picks a paid model on its own: a free Google AI
  * Studio key has quota 0 for Neon and Hydrogen (Google answers 429), so
- * "Automático" only ever uses verified free models — Gemini 3.8 Flash
- * (Gemini key) or Muse Ember (OpenRouter key). Paid models only answer
- * when the user taps them in the picker on purpose.
+ * "Automático" only ever uses verified free models — Nemotron 3.5 Super VL
+ * (NVIDIA NIM key, ~10.000 req/dia, or OpenRouter key, 50 req/dia),
+ * Gemini 3.8 Flash (Gemini key) or Muse Ember (OpenRouter key). Paid models
+ * only answer when the user taps them in the picker on purpose.
  */
 object AiRouter {
 
@@ -99,19 +100,28 @@ object AiRouter {
      * at all — the caller then shows [noKeyGuidance] instead of calling
      * any provider.
      */
-    fun chooseAuto(text: String, hasGeminiKey: Boolean, hasOpenRouterKey: Boolean): AiModel? {
-        // Code work: the free OpenRouter code model first (better at code),
-        // Gemini Flash as the fallback when there is only a Gemini key.
+    fun chooseAuto(
+        text: String,
+        hasGeminiKey: Boolean,
+        hasOpenRouterKey: Boolean,
+        hasNvidiaKey: Boolean = false
+    ): AiModel? {
+        // Code work: Nemotron 3.5 Super VL first — the best free coding
+        // model. NVIDIA NIM first (limit ~10.000 req/dia), then the same
+        // model via OpenRouter (limit 50 req/dia), then Muse Ember, then
+        // Gemini Flash when there is only a Gemini key.
         if (isCodeTask(text)) return when {
-            hasOpenRouterKey -> ModelCatalog.byId("meta/muse-ember-1.1:free")
+            hasNvidiaKey -> ModelCatalog.byId("nvidia/nemotron-3.5-super-vl-120b-a12b")
+            hasOpenRouterKey -> ModelCatalog.byId("nvidia/nemotron-3.5-super-vl:free")
             hasGeminiKey -> ModelCatalog.byId("gemini-3.8-flash")
             else -> null
         }
         // Web, fast questions and general chat: Gemini Flash first, then
-        // the free OpenRouter model.
+        // Nemotron via OpenRouter, then Muse Ember.
         return when {
             hasGeminiKey -> ModelCatalog.byId("gemini-3.8-flash")
-            hasOpenRouterKey -> ModelCatalog.byId("meta/muse-ember-1.1:free")
+            hasNvidiaKey -> ModelCatalog.byId("nvidia/nemotron-3.5-super-vl-120b-a12b")
+            hasOpenRouterKey -> ModelCatalog.byId("nvidia/nemotron-3.5-super-vl:free")
             else -> null
         }
     }
@@ -120,6 +130,7 @@ object AiRouter {
     fun keyNeededFor(model: AiModel): String? = when (model.providerId) {
         ModelCatalog.PROVIDER_GEMINI -> "gemini"
         ModelCatalog.PROVIDER_OPENROUTER -> "openrouter"
+        ModelCatalog.PROVIDER_NVIDIA -> "nvidia"
         else -> null
     }
 
@@ -127,6 +138,9 @@ object AiRouter {
     fun missingKeyMessage(model: AiModel): String = when (model.providerId) {
         ModelCatalog.PROVIDER_GEMINI -> "O ${model.displayName} precisa da chave do Gemini. " +
             "Pegue uma grátis em Google AI Studio (aistudio.google.com) e cole em Ajustes."
+        ModelCatalog.PROVIDER_NVIDIA -> "O ${model.displayName} é grátis, mas precisa da chave da NVIDIA. " +
+            "Crie uma conta grátis em build.nvidia.com (sem cartão), gere a chave (começa com \"nvapi-\") e cole em Ajustes. " +
+            "Sem a chave, use o mesmo Nemotron via OpenRouter, com a chave do OpenRouter."
         ModelCatalog.PROVIDER_OPENROUTER -> if (model.tier == ModelTier.FREE) {
             "O ${model.displayName} é grátis, mas precisa da chave do OpenRouter. " +
                 "Crie uma conta grátis em openrouter.ai (sem cartão para os modelos grátis), " +
@@ -134,7 +148,7 @@ object AiRouter {
         } else {
             "O ${model.displayName} precisa da chave do OpenRouter e de créditos na conta. " +
                 "Crie a conta em openrouter.ai, cole a chave em Ajustes e, se quiser um modelo " +
-                "sem pagar nada, escolha o Muse Ember (Grátis)."
+                "sem pagar nada, escolha o Nemotron 3.5 Super VL (Grátis)."
         }
         else -> "Este modelo precisa de uma chave em Ajustes."
     }
@@ -142,11 +156,13 @@ object AiRouter {
     /** Shown when no key is configured at all. */
     const val noKeyGuidance: String =
         "Ainda não configurei nenhuma chave de IA, então não consigo responder como assistente de conversa. " +
-            "Você tem duas opções, e as chaves ficam só no seu celular:\n\n" +
+            "Você tem três opções, e as chaves ficam só no seu celular:\n\n" +
+            "• NVIDIA (grátis, melhor para código): pegue a chave em build.nvidia.com (sem cartão, começa com \"nvapi-\") e cole em Ajustes. " +
+            "Libera o Nemotron 3.5 Super VL e o Nemotron 3 Ultra, com limite bem maior que o do OpenRouter.\n" +
             "• Gemini (grátis): pegue a chave em Google AI Studio (aistudio.google.com) e cole em Ajustes. " +
             "Libera o Gemini 3.8 Flash, que é grátis. Neon e Hydrogen são pagos e não funcionam com a chave grátis.\n" +
             "• OpenRouter (grátis para começar): crie uma conta em openrouter.ai, copie a chave e cole em Ajustes. " +
-            "Uma só chave libera Claude, GPT, Muse Ember e mais — os modelos grátis, como o Muse Ember, não precisam de cartão.\n\n" +
+            "Uma só chave libera Claude, GPT, Nemotron, Muse Ember e mais — os modelos grátis, como o Nemotron 3.5 Super VL, não precisam de cartão.\n\n" +
             "Enquanto isso, posso abrir apps e executar ações: tente \"abre o WhatsApp\" ou veja a aba Apps."
 
     /**
