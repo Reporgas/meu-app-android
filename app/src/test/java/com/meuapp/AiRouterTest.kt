@@ -14,9 +14,10 @@ class AiRouterTest {
     @Test
     fun codeTaskGoesToFreeNemotronFirst() {
         // Auto mode never picks a paid model: code goes to the free
-        // Nemotron 3.5 Super VL (OpenRouter) when that key exists.
+        // Nemotron 3 Ultra (OpenRouter) when that key exists (v1.5.3:
+        // Ultra is the default for code, Super VL is the fast fallback).
         val model = AiRouter.chooseAuto("corrija o bug neste código", false, true)
-        assertEquals("nvidia/nemotron-3.5-super-vl:free", model?.id)
+        assertEquals("nvidia/nemotron-3-ultra-550b-a55b:free", model?.id)
     }
 
     @Test
@@ -24,13 +25,13 @@ class AiRouterTest {
         // NVIDIA NIM has a much bigger free limit (~10.000 req/dia vs
         // 50/dia on OpenRouter), so it wins when its key is set.
         val model = AiRouter.chooseAuto("corrija o bug neste código", false, true, true)
-        assertEquals("nvidia/nemotron-3.5-super-vl-120b-a12b", model?.id)
+        assertEquals("nvidia/nemotron-3-ultra-550b-a55b", model?.id)
     }
 
     @Test
     fun codeTaskWithNvidiaKeyOnlyGoesToNimNemotron() {
         val model = AiRouter.chooseAuto("crie um app de lista de compras em Kotlin", false, false, true)
-        assertEquals("nvidia/nemotron-3.5-super-vl-120b-a12b", model?.id)
+        assertEquals("nvidia/nemotron-3-ultra-550b-a55b", model?.id)
     }
 
     @Test
@@ -140,6 +141,20 @@ class AiRouterTest {
         // Paid Gemini models must not be labeled free.
         val hydrogen = ModelCatalog.byId("gemini-4-hydrogen")!!
         assertTrue(ModelCatalog.tierLabel(hydrogen).startsWith("Pago"))
+    }
+
+    @Test
+    @Test
+    fun ultraFallbackChainIsFreeOnly() {
+        // The 429 fallback must never land on a paid model: every model
+        // the router can pick in auto mode is FREE.
+        val ultraNim = ModelCatalog.byId("nvidia/nemotron-3-ultra-550b-a55b")!!
+        val ultraOr = ModelCatalog.byId("nvidia/nemotron-3-ultra-550b-a55b:free")!!
+        assertEquals(com.meuapp.ai.ModelTier.FREE, ultraNim.tier)
+        assertEquals(com.meuapp.ai.ModelTier.FREE, ultraOr.tier)
+        assertEquals("nvidia", AiRouter.keyNeededFor(ultraNim))
+        assertEquals("openrouter", AiRouter.keyNeededFor(ultraOr))
+        assertTrue(AiRouter.missingKeyMessage(ultraNim).contains("build.nvidia.com"))
     }
 
     @Test
