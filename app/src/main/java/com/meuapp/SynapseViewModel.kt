@@ -15,6 +15,7 @@ import com.meuapp.ai.AiProvider
 import com.meuapp.ai.AiRouter
 import com.meuapp.ai.GeminiProvider
 import com.meuapp.ai.ModelCatalog
+import com.meuapp.ai.NvidiaProvider
 import com.meuapp.ai.OpenRouterProvider
 import com.meuapp.ai.PlanExecutor
 import com.meuapp.ai.PlanStep
@@ -53,6 +54,7 @@ data class SynapseUiState(
     val tab: Tab = Tab.HOME,
     val hasGeminiKey: Boolean = false,
     val hasOpenRouterKey: Boolean = false,
+    val hasNvidiaKey: Boolean = false,
     /** Model id from ModelCatalog, or ModelCatalog.SELECTION_AUTO. */
     val selectedModelId: String = ModelCatalog.SELECTION_AUTO,
     val neonUrl: String = "",
@@ -83,7 +85,8 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
     private val settings = SettingsStore(application)
     private val providers: Map<String, AiProvider> = mapOf(
         ModelCatalog.PROVIDER_GEMINI to GeminiProvider(),
-        ModelCatalog.PROVIDER_OPENROUTER to OpenRouterProvider()
+        ModelCatalog.PROVIDER_OPENROUTER to OpenRouterProvider(),
+        ModelCatalog.PROVIDER_NVIDIA to NvidiaProvider()
     )
     private val appLauncher = AppLauncher(application)
     private val phoneActions = PhoneActions(application)
@@ -120,7 +123,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                         "synapse",
                         "Olá! Eu sou o Synapse. Minha prioridade é abrir apps e executar ações para você — é só me pedir, por exemplo: \"abre o WhatsApp\".\n\n" +
                             "Também faço alarme, lembrete e ligação (a ligação eu sempre confirmo com você antes). " +
-                            "Para conversar com a IA, configure uma chave em Ajustes: a do Gemini (grátis, no Google AI Studio) ou a do OpenRouter (uma só chave libera Claude, GPT, Muse Ember e mais — os modelos grátis não precisam de cartão). " +
+                            "Para conversar com a IA, configure uma chave em Ajustes: a da NVIDIA (grátis, em build.nvidia.com, libera o Nemotron 3.5 Super VL, o melhor gratuito para código), a do Gemini (grátis, no Google AI Studio) ou a do OpenRouter (uma só chave libera Claude, GPT, Nemotron, Muse Ember e mais — os modelos grátis não precisam de cartão). " +
                             "No modo Automático eu escolho a melhor IA para cada pedido: código vai para o melhor modelo de código, pergunta rápida vai para um modelo rápido. " +
                             "Quando você pede, eu uso ferramentas (abrir apps, lembretes, rascunho de app), monto um plano para pedidos com vários passos e pesquiso em até 3 passos quando a pergunta precisa de mais profundidade. " +
                             "Tenho 26 skills que ativam sozinhas conforme o pedido — teste, depuração, revisão de código, estratégia, pesquisa — e o Modo Real ligado: falo direto, sem bajulação, e digo quando uma ideia está errada. " +
@@ -137,6 +140,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                     facts = memory.facts,
                     hasGeminiKey = settings.hasGeminiKey,
                     hasOpenRouterKey = settings.hasOpenRouterKey,
+                    hasNvidiaKey = settings.hasNvidiaKey,
                     neonUrl = settings.neonDatabaseUrl,
                     realMode = settings.realMode,
                     autoSkills = settings.autoSkills,
@@ -392,17 +396,22 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
     /** Verified free models available for the automatic 429 fallback, in preference order. */
     private fun freeFallbackCandidates(excludeId: String): List<ResolvedModel> {
+        // Free fallback chain, best first: Nemotron via NVIDIA (generous
+        // limit), Nemotron via OpenRouter, Nemotron Ultra, Muse Ember,
+        // then Gemini Flash. Never a paid model.
         val out = mutableListOf<ResolvedModel>()
-        if (settings.hasGeminiKey) {
-            ModelCatalog.byId("gemini-3.8-flash")?.takeIf { it.id != excludeId }?.let { model ->
-                providers[model.providerId]?.let { out.add(ResolvedModel(model, settings.geminiApiKey, it)) }
+        fun add(id: String, key: String) {
+            ModelCatalog.byId(id)?.takeIf { it.id != excludeId }?.let { model ->
+                providers[model.providerId]?.let { out.add(ResolvedModel(model, key, it)) }
             }
         }
+        if (settings.hasNvidiaKey) add("nvidia/nemotron-3.5-super-vl-120b-a12b", settings.nvidiaApiKey)
         if (settings.hasOpenRouterKey) {
-            ModelCatalog.byId("meta/muse-ember-1.1:free")?.takeIf { it.id != excludeId }?.let { model ->
-                providers[model.providerId]?.let { out.add(ResolvedModel(model, settings.openRouterApiKey, it)) }
-            }
+            add("nvidia/nemotron-3.5-super-vl:free", settings.openRouterApiKey)
+            add("nvidia/nemotron-3-ultra-550b-a55b:free", settings.openRouterApiKey)
+            add("meta/muse-ember-1.1:free", settings.openRouterApiKey)
         }
+        if (settings.hasGeminiKey) add("gemini-3.8-flash", settings.geminiApiKey)
         return out
     }
 
@@ -450,6 +459,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         val hasKey = when (keyNeeded) {
             "gemini" -> settings.hasGeminiKey
             "openrouter" -> settings.hasOpenRouterKey
+            "nvidia" -> settings.hasNvidiaKey
             else -> true
         }
         if (!hasKey) {
@@ -458,6 +468,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         }
         val apiKey = when (keyNeeded) {
             "gemini" -> settings.geminiApiKey
+            "nvidia" -> settings.nvidiaApiKey
             else -> settings.openRouterApiKey
         }
         val provider = providers[model.providerId]
@@ -754,7 +765,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         if (selected != ModelCatalog.SELECTION_AUTO) {
             return ModelCatalog.byId(selected)
         }
-        return AiRouter.chooseAuto(text, settings.hasGeminiKey, settings.hasOpenRouterKey)
+        return AiRouter.chooseAuto(text, settings.hasGeminiKey, settings.hasOpenRouterKey, settings.hasNvidiaKey)
     }
 
     /** Model picker on the chat screen. "auto" restores automatic routing. */
@@ -807,7 +818,9 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         neonUrl: String,
         clearKey: Boolean,
         openRouterKey: String = "",
-        clearOpenRouterKey: Boolean = false
+        clearOpenRouterKey: Boolean = false,
+        nvidiaKey: String = "",
+        clearNvidiaKey: Boolean = false
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             when {
@@ -824,6 +837,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 it.copy(
                     hasGeminiKey = settings.hasGeminiKey,
                     hasOpenRouterKey = settings.hasOpenRouterKey,
+                    hasNvidiaKey = settings.hasNvidiaKey,
                     neonUrl = settings.neonDatabaseUrl
                 )
             }
