@@ -9,7 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * OpenRouter provider — one key unlocks Claude, GPT, DeepSeek, Kimi, GLM,
+ * OpenRouter provider — one key unlocks Claude, GPT, Muse Ember, Kimi, GLM,
  * Grok and Gemini (via OpenRouter) through the OpenAI-compatible chat API.
  *
  * Endpoint: https://openrouter.ai/api/v1/chat/completions
@@ -73,7 +73,7 @@ class OpenRouterProvider : AiProvider {
             val responseText = stream?.bufferedReader()?.readText() ?: ""
             connection.disconnect()
             if (code !in 200..299) {
-                return@withContext Result.failure(Exception(friendlyHttpError(code, responseText)))
+                return@withContext Result.failure(Exception(friendlyHttpError(code, responseText, model)))
             }
             val text = JSONObject(responseText)
                 .optJSONArray("choices")
@@ -94,17 +94,22 @@ class OpenRouterProvider : AiProvider {
     }
 
     /** Translates HTTP failures into plain Portuguese the user can act on. */
-    private fun friendlyHttpError(code: Int, body: String): String {
+    private fun friendlyHttpError(code: Int, body: String, model: AiModel): String {
         val detail = runCatching {
             JSONObject(body).optJSONObject("error")?.optString("message", "")
-        }.getOrNull().orEmpty()
+        }.getOrNull().orEmpty().trim().take(200)
+        val suffix = if (detail.isNotBlank()) " Detalhe: $detail" else ""
         return when (code) {
             401 -> "Chave do OpenRouter inválida. Confira a chave em Ajustes (ela começa com \"sk-or-\")."
-            402 -> "Sem créditos no OpenRouter para este modelo pago. Coloque créditos em openrouter.ai ou use um modelo grátis, como o DeepSeek."
-            404 -> "Modelo não encontrado no OpenRouter. Ele pode ter mudado de nome — tente outro modelo."
-            429 -> "Limite de uso do OpenRouter atingido. Espere um pouco ou use um modelo grátis, como o DeepSeek."
+            402 -> "Sem créditos no OpenRouter para este modelo pago. Coloque créditos em openrouter.ai ou use o Muse Ember (grátis)."
+            404 -> "Modelo não encontrado no OpenRouter. Ele pode ter mudado de nome — tente outro modelo.$suffix"
+            429 -> if (model.tier == ModelTier.FREE) {
+                "Limite de uso atingido (código 429): muitas requisições em pouco tempo — espere um pouco e tente de novo.$suffix"
+            } else {
+                "Sem cota para esse modelo (código 429): ele é pago e sua conta não tem créditos para ele — o modelo gratuito é o Muse Ember.$suffix"
+            }
             in 500..599 -> "O OpenRouter está com problema no momento (código $code). Tente de novo em alguns minutos."
-            else -> "O OpenRouter respondeu com o código $code. ${detail.ifBlank { "Verifique a chave em Ajustes." }}"
+            else -> "O OpenRouter respondeu com o código $code.$suffix"
         }
     }
 }

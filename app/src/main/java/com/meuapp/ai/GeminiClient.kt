@@ -21,7 +21,7 @@ class GeminiClient {
         history: List<ChatMessage>,
         userText: String,
         facts: List<String>,
-        model: String = "gemini-4-neon",
+        model: String = "gemini-3.8-flash",
         extraSystem: String = ""
     ): Result<String> =
         withContext(Dispatchers.IO) {
@@ -60,7 +60,7 @@ class GeminiClient {
                 val responseText = stream?.bufferedReader()?.readText() ?: ""
                 connection.disconnect()
                 if (code !in 200..299) {
-                    return@withContext Result.failure(Exception("Gemini respondeu com o código $code. Verifique a chave em Ajustes."))
+                    return@withContext Result.failure(Exception(geminiError(model, code, responseText)))
                 }
                 val root = JSONObject(responseText)
                 val candidates = root.optJSONArray("candidates")
@@ -79,4 +79,28 @@ class GeminiClient {
                 Result.failure(Exception("Não consegui falar com a IA agora: ${e.message ?: "sem conexão"}."))
             }
         }
+
+    /**
+     * Translates a Gemini HTTP failure into a specific Portuguese message.
+     * The error body carries the real reason (error.message, e.g.
+     * RESOURCE_EXHAUSTED for a free key calling a paid model) — parse it
+     * and show it, instead of the old generic "verifique a chave", which
+     * blamed a key that was fine.
+     */
+    private fun geminiError(model: String, code: Int, body: String): String {
+        val detail = runCatching {
+            JSONObject(body).optJSONObject("error")?.optString("message", "")
+        }.getOrNull().orEmpty().trim().take(200)
+        val suffix = if (detail.isNotBlank()) " Detalhe do Google: $detail" else ""
+        return when (code) {
+            429 -> if (model == "gemini-4-neon" || model == "gemini-4-hydrogen") {
+                "Sem cota para esse modelo (código 429): sua chave grátis não cobre modelos pagos — o modelo gratuito é o Gemini 3.8 Flash.$suffix"
+            } else {
+                "Limite de uso atingido (código 429): muitas requisições em pouco tempo — espere um pouco e tente de novo.$suffix"
+            }
+            404 -> "Modelo não encontrado (código 404).$suffix"
+            401, 403 -> "Chave inválida ou sem permissão (código $code): confira a chave em Ajustes.$suffix"
+            else -> "O Gemini respondeu com o código $code.$suffix"
+        }
+    }
 }

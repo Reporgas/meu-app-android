@@ -6,10 +6,11 @@ import com.meuapp.web.WebUrl
  * Decides which model answers, and explains in plain Portuguese when
  * nothing can answer yet.
  *
- * Priority for code work is the model Gustavo already likes (Neon, direct
- * Gemini key) and then the best code model on OpenRouter (Claude Fable).
- * Free models are always the fallback so the chat keeps working when the
- * user has no paid credits.
+ * Automatic mode NEVER picks a paid model on its own: a free Google AI
+ * Studio key has quota 0 for Neon and Hydrogen (Google answers 429), so
+ * "Automático" only ever uses verified free models — Gemini 3.8 Flash
+ * (Gemini key) or Muse Ember (OpenRouter key). Paid models only answer
+ * when the user taps them in the picker on purpose.
  */
 object AiRouter {
 
@@ -92,35 +93,26 @@ object AiRouter {
     }
 
     /**
-     * Picks a model for "Automático" mode.
-     * Returns null when no key is configured at all — the caller then shows
-     * [noKeyGuidance] instead of calling any provider.
+     * Picks a model for "Automático" mode. Only verified FREE models:
+     * a free key has no quota for paid models, so picking one here would
+     * 429 every automatic reply. Returns null when no key is configured
+     * at all — the caller then shows [noKeyGuidance] instead of calling
+     * any provider.
      */
     fun chooseAuto(text: String, hasGeminiKey: Boolean, hasOpenRouterKey: Boolean): AiModel? {
-        val openRouter = { id: String -> ModelCatalog.byId(id) }
+        // Code work: the free OpenRouter code model first (better at code),
+        // Gemini Flash as the fallback when there is only a Gemini key.
+        if (isCodeTask(text)) return when {
+            hasOpenRouterKey -> ModelCatalog.byId("meta/muse-ember-1.1:free")
+            hasGeminiKey -> ModelCatalog.byId("gemini-3.8-flash")
+            else -> null
+        }
+        // Web, fast questions and general chat: Gemini Flash first, then
+        // the free OpenRouter model.
         return when {
-            isCodeTask(text) -> when {
-                hasGeminiKey -> ModelCatalog.byId("gemini-4-neon")
-                hasOpenRouterKey -> openRouter("anthropic/claude-fable-5.2")
-                else -> null
-            }
-            // Web: a ferramenta faz o trabalho pesado (buscar/ler a página),
-            // então um modelo rápido e barato basta para responder com os resultados.
-            isWebTask(text) -> when {
-                hasGeminiKey -> ModelCatalog.byId("gemini-4-hydrogen")
-                hasOpenRouterKey -> openRouter("deepseek/deepseek-chat:free")
-                else -> null
-            }
-            isFastTask(text) -> when {
-                hasGeminiKey -> ModelCatalog.byId("gemini-4-hydrogen")
-                hasOpenRouterKey -> openRouter("deepseek/deepseek-chat:free")
-                else -> null
-            }
-            else -> when {
-                hasGeminiKey -> ModelCatalog.byId("gemini-4-neon")
-                hasOpenRouterKey -> openRouter("anthropic/claude-sonnet-5.5")
-                else -> null
-            }
+            hasGeminiKey -> ModelCatalog.byId("gemini-3.8-flash")
+            hasOpenRouterKey -> ModelCatalog.byId("meta/muse-ember-1.1:free")
+            else -> null
         }
     }
 
@@ -142,7 +134,7 @@ object AiRouter {
         } else {
             "O ${model.displayName} precisa da chave do OpenRouter e de créditos na conta. " +
                 "Crie a conta em openrouter.ai, cole a chave em Ajustes e, se quiser um modelo " +
-                "sem pagar nada, escolha o DeepSeek (Grátis)."
+                "sem pagar nada, escolha o Muse Ember (Grátis)."
         }
         else -> "Este modelo precisa de uma chave em Ajustes."
     }
@@ -152,24 +144,21 @@ object AiRouter {
         "Ainda não configurei nenhuma chave de IA, então não consigo responder como assistente de conversa. " +
             "Você tem duas opções, e as chaves ficam só no seu celular:\n\n" +
             "• Gemini (grátis): pegue a chave em Google AI Studio (aistudio.google.com) e cole em Ajustes. " +
-            "Libera o Gemini 4 Neon e o Hydrogen.\n" +
+            "Libera o Gemini 3.8 Flash, que é grátis. Neon e Hydrogen são pagos e não funcionam com a chave grátis.\n" +
             "• OpenRouter (grátis para começar): crie uma conta em openrouter.ai, copie a chave e cole em Ajustes. " +
-            "Uma só chave libera Claude, GPT, DeepSeek e mais — os modelos grátis, como o DeepSeek, não precisam de cartão.\n\n" +
+            "Uma só chave libera Claude, GPT, Muse Ember e mais — os modelos grátis, como o Muse Ember, não precisam de cartão.\n\n" +
             "Enquanto isso, posso abrir apps e executar ações: tente \"abre o WhatsApp\" ou veja a aba Apps."
 
-    /** Turns a provider failure into plain Portuguese with a next step. */
+    /**
+     * Providers already write specific Portuguese errors (quota, invalid
+     * key, model not found, with the provider's own detail). Pass them
+     * through untouched — never replace them with a generic
+     * "verifique a chave", which hides the real reason.
+     */
     fun friendlyError(model: AiModel, error: Throwable): String {
-        val raw = error.message.orEmpty()
-        return when {
-            "401" in raw || "inválida" in raw -> raw
-            "402" in raw || "créditos" in raw -> raw
-            "429" in raw || "Limite" in raw -> raw
-            "sem conexão" in raw -> raw
-            model.providerId == ModelCatalog.PROVIDER_GEMINI && "código" in raw ->
-                "O Gemini respondeu com erro. Confira a chave em Ajustes. " +
-                    "Se a chave estiver certa, tente o modo Automático com outro modelo."
-            else -> "Não consegui falar com o ${model.displayName} agora. " +
-                "Confira a chave em Ajustes, a internet, ou tente outro modelo (o DeepSeek grátis é uma boa alternativa)."
-        }
+        val raw = error.message.orEmpty().trim()
+        if (raw.isNotBlank()) return raw
+        return "Não consegui falar com o ${model.displayName} agora. " +
+            "Tente de novo ou escolha outro modelo."
     }
 }
