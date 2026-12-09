@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
 import androidx.core.content.ContextCompat
+import com.meuapp.receiver.AlarmReceiver
 import com.meuapp.receiver.ReminderReceiver
 import java.util.Calendar
 
@@ -32,19 +33,76 @@ class PhoneActions(private val context: Context) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==
             PackageManager.PERMISSION_GRANTED
 
+    /**
+     * Cria um alarme para a hora pedida.
+     *
+     * Primeiro tenta abrir o app de relógio do sistema (ACTION_SET_ALARM).
+     * Nem todo celular tem um app que aceita esse pedido — no Poco/HyperOS
+     * nada responde, e a versão antiga engolia o erro e só dizia que não
+     * conseguiu. Agora o app checa antes se alguém responde ao pedido; se
+     * ninguém responder, cria o alarme dentro do Synapse com o AlarmManager
+     * (o mesmo mecanismo dos lembretes, que funciona) e avisa com uma
+     * notificação sonora na hora. Se até isso falhar, o erro é mostrado
+     * com o motivo, em vez de uma mensagem genérica.
+     */
     fun setAlarm(hour: Int, minute: Int, label: String): String {
-        return try {
-            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                putExtra(AlarmClock.EXTRA_HOUR, hour)
-                putExtra(AlarmClock.EXTRA_MINUTES, minute)
-                if (label.isNotEmpty()) putExtra(AlarmClock.EXTRA_MESSAGE, label)
-                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val timeText = "%02d:%02d".format(hour, minute)
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, hour)
+            putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            if (label.isNotEmpty()) putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val canOpen = context.packageManager.resolveActivity(
+            intent, PackageManager.MATCH_DEFAULT_ONLY
+        ) != null
+        if (canOpen) {
+            return try {
+                context.startActivity(intent)
+                "Abrindo o alarme do sistema para $timeText. Confirme lá para salvar."
+            } catch (e: Exception) {
+                setNativeAlarm(hour, minute, label)
             }
-            context.startActivity(intent)
-            "Abrindo o alarme do sistema para ${"%02d:%02d".format(hour, minute)}. Confirme lá para salvar."
-        } catch (_: Exception) {
-            "Não consegui abrir o alarme do sistema."
+        }
+        return setNativeAlarm(hour, minute, label)
+    }
+
+    /** Alarme criado pelo próprio Synapse (notificação sonora na hora). */
+    private fun setNativeAlarm(hour: Int, minute: Int, label: String): String {
+        val timeText = "%02d:%02d".format(hour, minute)
+        return try {
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
+            }
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val requestCode = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
+            val intent = Intent(context, AlarmReceiver::class.java).apply {
+                action = "com.meuapp.ACTION_ALARM"
+                putExtra(AlarmReceiver.EXTRA_TIME, timeText)
+                putExtra(AlarmReceiver.EXTRA_LABEL, label)
+                putExtra(AlarmReceiver.EXTRA_ID, requestCode)
+            }
+            val pending = PendingIntent.getBroadcast(
+                context, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+            if (canExact) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pending)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pending)
+            }
+            val labelText = if (label.isNotBlank()) " — \"$label\"" else ""
+            "O app de relógio deste celular não aceitou o alarme, então criei o alarme aqui dentro: " +
+                "você recebe um aviso sonoro às $timeText$labelText. Quando tocar, é só dispensar a notificação."
+        } catch (e: Exception) {
+            "Não consegui criar o alarme para $timeText (${e.message ?: "erro desconhecido"}). " +
+                "Tente criar o alarme direto no app de Relógio do celular."
         }
     }
 
