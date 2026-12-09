@@ -2,6 +2,16 @@
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
 
+## O que mudou na v2.5.1 — Nemotron Ultra como cérebro de código + skill "Agir por Gustavo" (v1.5.3)
+
+- **Ultra agora é o padrão para código**: no modo Automático, pedido de código vai primeiro para o Nemotron 3 Ultra via NVIDIA NIM (`nvidia/nemotron-3-ultra-550b-a55b`, ~10.000 req/dia), depois para o mesmo Ultra via OpenRouter (`nvidia/nemotron-3-ultra-550b-a55b:free`, 50 req/dia), e só então para o Nemotron 3.5 Super VL (fallback rápido), Muse Ember e Gemini 3.8 Flash. Troca de velocidade por força: o Ultra é mais lento (~29 tok/s contra ~106 tok/s do Super VL), mas é o gratuito mais forte para código longo e raciocínio — por isso ele lidera código, e pergunta rápida continua no Flash/Super VL.
+- **Contexto de 1M usado de verdade (novo `ai/ProjectContext.kt`)**: até a v1.5.2 o app mandava só as últimas 10 mensagens para o modelo. Agora, para o Ultra, vão até 40 mensagens / 120 mil caracteres, e quando o pedido é de código e já existe um projeto gerado no celular, o conteúdo COMPLETO dos arquivos dele vai junto (até 600 mil caracteres, ~150 mil tokens — bem dentro do 1M), com os arquivos .kt primeiro. Se o projeto passar do orçamento, o corte é por arquivo e avisado no texto — nunca silencioso. O Ultra também ganhou `max_tokens` 32768 e tempo de leitura de 120s, para devolver arquivos completos sem cortar no meio.
+- **Bug corrigido: a chave da NVIDIA não era salva.** O `saveSettings` recebia a chave da NVIDIA e o pedido de apagar, mas nunca escrevia no `SettingsStore` — a chave digitada em Ajustes era descartada e o Nemotron via NVIDIA nunca ativava. Agora salva e apaga de verdade, e a mensagem de "Ajustes salvos" lista a NVIDIA junto com Gemini e OpenRouter.
+- **Bug corrigido: a correção de código não mandava o código.** O `attemptCodeFix` pedia o arquivo completo corrigido sem mandar o conteúdo do arquivo — o modelo tinha que adivinhar. Agora o arquivo completo vai no pedido.
+- **Bug corrigido: o fallback no 429 não tinha o Ultra via NVIDIA.** A cadeia era Super VL NIM → Super VL OpenRouter → Ultra OpenRouter → Ember → Flash. Agora é Ultra NIM → Ultra OpenRouter → Super VL NIM → Super VL OpenRouter → Muse Ember → Flash, sempre grátis, nunca modelo pago.
+- **Nova skill "Agir por Gustavo" (27ª skill)**: em `app/src/main/assets/skills/agir-por-gustavo/SKILL.md`, em pt-BR, registrada no `SkillRegistry` e ativada sozinha quando o Gustavo pede "faz isso por mim", "resolve pra mim", "cuida disso". Regras duras: nunca pagar/comprar/assinar nada sem ele aprovar; nunca mandar senha, chave, CPF ou dado de cartão no chat ou para terceiros; sempre confirmar antes de enviar mensagem/e-mail para outra pessoa; sempre contar no final o que foi feito, o que falhou e o que precisa dele; quebrar o pedido em passos, verificar cada um, tentar uma vez por outro caminho se falhar, depois perguntar.
+- **Sem mudança de visual nesta versão**: a interface continua a da v1.5.2, só o título passa para v1.5.3.
+
 ## O que mudou na v2.5 — Nemotron grátis no modo Automático (v1.5.2)
 
 - **Nemotron 3.5 Super VL e Nemotron 3 Ultra, grátis**: dois modelos da NVIDIA, com 1M de contexto, entram no catálogo — via OpenRouter (`nvidia/nemotron-3.5-super-vl:free` e `nvidia/nemotron-3-ultra-550b-a55b:free`, limite grátis 50 requisições/dia) e direto na NVIDIA NIM (`nvidia/nemotron-3.5-super-vl-120b-a12b` e `nvidia/nemotron-3-ultra-550b-a55b`, chave grátis `nvapi-…` em build.nvidia.com, sem cartão, ~40 req/min e ~10.000 req/dia). Os ids da NIM **não** têm o sufixo `:free` — esse sufixo só existe no OpenRouter.
@@ -116,6 +126,6 @@ A inteligência dos modelos fica no servidor deles, não no APK — então a v2.
 
 Toda vez que algo é enviado para a branch `main`, o GitHub Actions compila o APK de depuração e o disponibiliza em Actions → Artifacts (`synapse-debug-apk`).
 
-- App: **Synapse 1.5.2** (versionCode 10)
+- App: **Synapse 1.5.3** (versionCode 11)
 - Pacote: `com.meuapp`
 - minSdk 24, compileSdk 34, targetSdk 34
