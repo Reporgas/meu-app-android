@@ -1,6 +1,8 @@
 package com.meuapp
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.meuapp.actions.AppLauncher
@@ -8,12 +10,32 @@ import com.meuapp.actions.CallOutcome
 import com.meuapp.actions.CommandParser
 import com.meuapp.actions.ParsedAction
 import com.meuapp.actions.PhoneActions
-import com.meuapp.ai.GeminiClient
+import com.meuapp.ai.AiModel
+import com.meuapp.ai.AiProvider
+import com.meuapp.ai.AiRouter
+import com.meuapp.ai.GeminiProvider
+import com.meuapp.ai.ModelCatalog
+import com.meuapp.ai.OpenRouterProvider
+import com.meuapp.ai.PlanExecutor
+import com.meuapp.ai.PlanStep
+import com.meuapp.ai.StepOutcome
+import com.meuapp.ai.ToolCallParser
+import com.meuapp.ai.ToolCatalog
+import com.meuapp.ai.ToolExecutor
+import com.meuapp.createapp.CheckIssue
 import com.meuapp.createapp.GeneratedProject
 import com.meuapp.createapp.ProjectGenerator
+import com.meuapp.createapp.SelfCheck
+import java.io.File
 import com.meuapp.data.ChatMessage
 import com.meuapp.data.MemoryStore
 import com.meuapp.data.SettingsStore
+import com.meuapp.skills.Skill
+import com.meuapp.skills.SkillRegistry
+import com.meuapp.skills.SkillRouter
+import com.meuapp.web.LiveBrowserController
+import com.meuapp.web.WebSearch
+import com.meuapp.web.WebUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +44,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Tab { CHAT, APPS, CREATE, SETTINGS }
+enum class Tab { CHAT, APPS, CREATE, SKILLS, BROWSER, SETTINGS }
 
 data class SynapseUiState(
     val messages: List<ChatMessage> = emptyList(),
@@ -30,27 +52,64 @@ data class SynapseUiState(
     val isSending: Boolean = false,
     val tab: Tab = Tab.CHAT,
     val hasGeminiKey: Boolean = false,
+    val hasOpenRouterKey: Boolean = false,
+    /** Model id from ModelCatalog, or ModelCatalog.SELECTION_AUTO. */
+    val selectedModelId: String = ModelCatalog.SELECTION_AUTO,
     val neonUrl: String = "",
     val installedApps: List<com.meuapp.actions.InstalledApp> = emptyList(),
     val pendingCallConfirm: String? = null,
     val pendingCallPermission: String? = null,
     val generatedProject: GeneratedProject? = null,
-    val isGenerating: Boolean = false
+    val isGenerating: Boolean = false,
+    /** "Modo Real" (honest-feedback): direct, no flattery. Default ON. */
+    val realMode: Boolean = true,
+    /** Automatic skill activation: the router picks skills per request. Default ON. */
+    val autoSkills: Boolean = true,
+    /** Full skill catalog (26 skills) for the read-only Skills screen. */
+    val skills: List<Skill> = emptyList(),
+    /** URL atual do navegador vivo (aba Navegador). */
+    val browserUrl: String = "",
+    /** True enquanto uma página do navegador vivo está carregando. */
+    val browserLoading: Boolean = false,
+    /** True quando o usuário assumiu o controle do WebView (a IA fica de fora). */
+    val browserUserControl: Boolean = false
 )
 
 class SynapseViewModel(application: Application) : AndroidViewModel(application) {
 
     private val memory = MemoryStore(application)
     private val settings = SettingsStore(application)
-    private val gemini = GeminiClient()
+    private val providers: Map<String, AiProvider> = mapOf(
+        ModelCatalog.PROVIDER_GEMINI to GeminiProvider(),
+        ModelCatalog.PROVIDER_OPENROUTER to OpenRouterProvider()
+    )
     private val appLauncher = AppLauncher(application)
     private val phoneActions = PhoneActions(application)
     private val projectGenerator = ProjectGenerator(application)
+    /** Navegador vivo (WebView) — criado aqui para o ToolExecutor e a tela usarem o mesmo. */
+    val liveBrowser = LiveBrowserController(application)
+    private val toolExecutor = ToolExecutor(
+        appLauncher,
+        phoneActions,
+        memory,
+        projectGenerator,
+        onFactsChanged = { _state.update { it.copy(facts = memory.facts) } },
+        onProjectGenerated = { project -> _state.update { it.copy(generatedProject = project) } },
+        liveBrowser = liveBrowser,
+        onBrowserOpened = { _state.update { it.copy(tab = Tab.BROWSER) } },
+        isBrowserUserControlled = { _state.value.browserUserControl },
+        openExternalUrl = { url -> openUrlInExternalBrowser(url) }
+    )
 
     private val _state = MutableStateFlow(SynapseUiState())
     val state: StateFlow<SynapseUiState> = _state.asStateFlow()
 
+    /** Skills auto-activated for the current AI turn (shown under each reply). */
+    private var currentTurnSkills: List<Skill> = emptyList()
+
     init {
+        liveBrowser.onUrlChanged = { url -> _state.update { it.copy(browserUrl = url) } }
+        liveBrowser.onLoadingChanged = { loading -> _state.update { it.copy(browserLoading = loading) } }
         viewModelScope.launch(Dispatchers.IO) {
             memory.load()
             val welcome = if (memory.messages.isEmpty()) {
@@ -59,7 +118,12 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                         "synapse",
                         "Olá! Eu sou o Synapse. Minha prioridade é abrir apps e executar ações para você — é só me pedir, por exemplo: \"abre o WhatsApp\".\n\n" +
                             "Também faço alarme, lembrete e ligação (a ligação eu sempre confirmo com você antes). " +
-                            "Para conversar com a IA, configure sua chave do Gemini em Ajustes. Sem a chave, eu continuo funcionando para comandos e ações no celular."
+                            "Para conversar com a IA, configure uma chave em Ajustes: a do Gemini (grátis, no Google AI Studio) ou a do OpenRouter (uma só chave libera Claude, GPT, DeepSeek e mais — os modelos grátis não precisam de cartão). " +
+                            "No modo Automático eu escolho a melhor IA para cada pedido: código vai para o melhor modelo de código, pergunta rápida vai para um modelo rápido. " +
+                            "Quando você pede, eu uso ferramentas (abrir apps, lembretes, rascunho de app), monto um plano para pedidos com vários passos e pesquiso em até 3 passos quando a pergunta precisa de mais profundidade. " +
+                            "Tenho 26 skills que ativam sozinhas conforme o pedido — teste, depuração, revisão de código, estratégia, pesquisa — e o Modo Real ligado: falo direto, sem bajulação, e digo quando uma ideia está errada. " +
+                            "E agora também uso a web: peça \"pesquise...\" ou cole um link que eu busco e leio a página para resumir. Na aba Navegador tem um navegador vivo (protótipo): eu leio a página e toco em botões por você, mas login e CAPTCHA travam — aí você assume o controle na hora. " +
+                            "Sem chave, eu continuo funcionando para comandos e ações no celular."
                     )
                 )
             } else {
@@ -70,11 +134,27 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                     messages = welcome,
                     facts = memory.facts,
                     hasGeminiKey = settings.hasGeminiKey,
-                    neonUrl = settings.neonDatabaseUrl
+                    hasOpenRouterKey = settings.hasOpenRouterKey,
+                    neonUrl = settings.neonDatabaseUrl,
+                    realMode = settings.realMode,
+                    autoSkills = settings.autoSkills,
+                    skills = SkillRegistry.all
                 )
             }
             refreshApps()
         }
+    }
+
+    /** "Modo Real" master toggle (default ON). One toggle only — no per-skill toggles. */
+    fun setRealMode(on: Boolean) {
+        settings.realMode = on
+        _state.update { it.copy(realMode = on) }
+    }
+
+    /** Automatic skill activation master toggle (default ON). */
+    fun setAutoSkills(on: Boolean) {
+        settings.autoSkills = on
+        _state.update { it.copy(autoSkills = on) }
     }
 
     fun setTab(tab: Tab) {
@@ -100,6 +180,64 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             val result = appLauncher.openPackage(packageName, label)
             addSynapseMessage(result)
+        }
+    }
+
+    /** Abre uma URL no navegador externo do celular (intent ACTION_VIEW). */
+    private fun openUrlInExternalBrowser(url: String): String {
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            getApplication<Application>().startActivity(intent)
+            "Abrindo $url no navegador do celular."
+        } catch (_: Exception) {
+            "Não consegui abrir $url no navegador do celular."
+        }
+    }
+
+    /** Usuário assume o controle do WebView (a IA para de dirigir a página). */
+    fun setBrowserUserControl(on: Boolean) {
+        _state.update { it.copy(browserUserControl = on) }
+    }
+
+    /** Abre uma URL no navegador vivo e mostra a aba Navegador. */
+    fun navigateBrowser(rawUrl: String) {
+        val url = WebUrl.normalize(rawUrl)
+        if (url == null) {
+            viewModelScope.launch { addSynapseMessage("Essa URL não parece válida: \"$rawUrl\".") }
+            return
+        }
+        _state.update { it.copy(tab = Tab.BROWSER) }
+        viewModelScope.launch {
+            liveBrowser.load(url)
+        }
+    }
+
+    /** Lê a página atual do navegador vivo e mostra o resumo no chat. */
+    fun readBrowserPage() {
+        viewModelScope.launch {
+            if (!liveBrowser.hasPage) {
+                addSynapseMessage("Nenhuma página aberta no navegador vivo ainda. Digite uma URL na aba Navegador.")
+                return@launch
+            }
+            addSynapseMessage("Lendo a página…")
+            val page = liveBrowser.readPage()
+            if (page == null) {
+                addSynapseMessage("O navegador não respondeu à leitura. A página pode estar travada — tente assumir o controle na aba Navegador.")
+                return@launch
+            }
+            addSynapseMessage(
+                "Página: ${page.title.ifBlank { page.url }}\n${page.text.take(2000)}"
+            )
+        }
+    }
+
+    /** Volta uma página no histórico do navegador vivo. */
+    fun browserGoBack() {
+        viewModelScope.launch {
+            if (!liveBrowser.goBack()) {
+                addSynapseMessage("Não há página anterior no navegador vivo.")
+            }
         }
     }
 
@@ -154,21 +292,394 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
 
-            if (!settings.hasGeminiKey) {
-                addSynapseMessage(
-                    "Ainda não configurei uma chave da IA, então não consigo responder como assistente de conversa. " +
-                        "Você pode colocar sua chave do Gemini em Ajustes — ela fica só no seu celular. " +
-                        "Enquanto isso, posso abrir apps e executar ações: tente \"abre o WhatsApp\" ou veja a aba Apps."
-                )
+            // --- AI chat: pick a model (manual chip or router) and a provider. ---
+            val resolved = resolveModelAndKey(text)
+            if (resolved == null) {
                 _state.update { it.copy(isSending = false) }
                 return@launch
             }
+            val (model, apiKey, provider) = resolved
 
-            val result = gemini.generate(settings.geminiApiKey, memory.messages, text, memory.facts)
-            result.onSuccess { addSynapseMessage(it) }
-                .onFailure { addSynapseMessage(it.message ?: "Não consegui responder agora.") }
+            // Skills: route once per turn (at most 2), build the system prompt
+            // from the Modo Real block + routed skill bodies + tool schema.
+            val skillSystem = buildSkillSystem(text)
+            currentTurnSkills = skillSystem.routed
+
+            // Research mode: up to 3 sequential passes (split -> answer -> synthesize).
+            if (AiRouter.isResearchTask(text)) {
+                if (runResearchMode(model, apiKey, provider, text, skillSystem)) {
+                    _state.update { it.copy(isSending = false) }
+                    return@launch
+                }
+                // No sub-questions found: fall through to normal chat.
+            }
+
+            // Multi-step mode: plan -> act -> observe -> summary.
+            if (AiRouter.isMultiStepRequest(text)) {
+                if (runPlanMode(model, apiKey, provider, text, skillSystem)) {
+                    _state.update { it.copy(isSending = false) }
+                    return@launch
+                }
+                // Empty plan: fall through to normal chat.
+            }
+
+            // Normal chat, with the tool-calling loop.
+            runChatWithTools(model, apiKey, provider, skillSystem)
             _state.update { it.copy(isSending = false) }
         }
+    }
+
+    /**
+     * The extra system prompt for one turn, built from the automatic skills.
+     *
+     * [base] is always injected: the Modo Real block while that toggle is on
+     * (default), otherwise just the answer-in-Portuguese rule — plus the
+     * bodies of the routed skills (at most 2, truncated to the budget).
+     * [tools] is the tool schema, appended only where the model may call
+     * tools (chat and plan modes, not research mode).
+     */
+    private data class SkillSystem(val base: String, val tools: String, val routed: List<Skill>)
+
+    private suspend fun buildSkillSystem(text: String): SkillSystem {
+        val state = _state.value
+        val routed = if (state.autoSkills) {
+            SkillRouter.route(text, SkillRouter.taskTypeFor(text))
+        } else {
+            emptyList()
+        }
+        val bodies = withContext(Dispatchers.IO) {
+            routed.mapNotNull { scored ->
+                SkillRegistry.loadBody(application.assets, scored.skill.slug)
+                    ?.let { body -> scored.skill to body }
+            }
+        }
+        val base = buildString {
+            if (state.realMode) append(SkillRegistry.MODO_REAL_BLOCK)
+            else append(SkillRegistry.ANSWER_LANGUAGE)
+            val block = SkillRouter.formatSkillsBlock(bodies)
+            if (block.isNotBlank()) append("\n\n").append(block)
+        }
+        return SkillSystem(base, ToolCatalog.systemPrompt(), bodies.map { it.first })
+    }
+
+    /** A resolved model + key + provider, or null (guidance already shown). */
+    private data class ResolvedModel(val model: AiModel, val apiKey: String, val provider: AiProvider)
+
+    private suspend fun resolveModelAndKey(text: String, silent: Boolean = false): ResolvedModel? {
+        val model = resolveModel(text)
+        if (model == null) {
+            if (!silent) addSynapseMessage(AiRouter.noKeyGuidance)
+            return null
+        }
+        val keyNeeded = AiRouter.keyNeededFor(model)
+        val hasKey = when (keyNeeded) {
+            "gemini" -> settings.hasGeminiKey
+            "openrouter" -> settings.hasOpenRouterKey
+            else -> true
+        }
+        if (!hasKey) {
+            if (!silent) addSynapseMessage(AiRouter.missingKeyMessage(model))
+            return null
+        }
+        val apiKey = when (keyNeeded) {
+            "gemini" -> settings.geminiApiKey
+            else -> settings.openRouterApiKey
+        }
+        val provider = providers[model.providerId]
+        if (provider == null) {
+            if (!silent) {
+                addSynapseMessage("Não encontrei o provedor do ${model.displayName}. Tente o modo Automático.")
+            }
+            return null
+        }
+        return ResolvedModel(model, apiKey, provider)
+    }
+
+    /**
+     * Tool-calling loop: the model may answer with ```tool blocks; each
+     * one is executed with the phone's own actions and the results are
+     * fed back to the model for a final answer in Portuguese. At most
+     * 2 rounds of tool calls per user message.
+     */
+    private suspend fun runChatWithTools(
+        model: AiModel,
+        apiKey: String,
+        provider: AiProvider,
+        skillSystem: SkillSystem
+    ) {
+        val extraSystem = skillSystem.base + "\n\n" + skillSystem.tools
+        val first = provider.chat(
+            model, memory.messages, memory.facts, apiKey, extraSystem
+        )
+        val firstReply = first.getOrNull()
+        if (firstReply == null) {
+            addSynapseMessage(AiRouter.friendlyError(model, first.exceptionOrNull() ?: Exception("erro")))
+            return
+        }
+        val parsed = ToolCallParser.parse(firstReply)
+        val visibleFirst = ToolCallParser.stripToolBlocks(firstReply)
+        if (parsed.calls.isEmpty()) {
+            if (visibleFirst.isNotBlank()) addSynapseMessage(visibleFirst, model.displayName)
+            if (parsed.rejected.isNotEmpty()) {
+                addSynapseMessage("Não consegui usar uma ferramenta: ${parsed.rejected.joinToString(" ")}")
+            }
+            return
+        }
+        val results = mutableListOf<String>()
+        for (call in parsed.calls) {
+            val result = toolExecutor.execute(call)
+            addSynapseMessage(result.statusLine)
+            results.add("- ${call.name}: ${result.text}")
+            if (result.failedDraft != null && result.draftIssues.isNotEmpty()) {
+                val fix = attemptCodeFix(
+                    result.failedDraft, result.draftIssues.first(), model, apiKey, provider
+                )
+                addSynapseMessage(fix)
+            }
+        }
+        if (visibleFirst.isNotBlank()) addSynapseMessage(visibleFirst, model.displayName)
+        val followUp = ChatMessage(
+            "user",
+            "Resultados das ferramentas que você pediu:\n${results.joinToString("\n")}\n\n" +
+                "Responda ao usuário em português, de forma direta, usando esses resultados. " +
+                "Não repita as chamadas de ferramenta."
+        )
+        val second = provider.chat(
+            model, memory.messages + followUp, memory.facts, apiKey, extraSystem
+        )
+        val secondReply = second.getOrNull()
+        if (secondReply == null) {
+            addSynapseMessage(AiRouter.friendlyError(model, second.exceptionOrNull() ?: Exception("erro")))
+            return
+        }
+        val parsed2 = ToolCallParser.parse(secondReply)
+        if (parsed2.calls.isEmpty()) {
+            val visible = ToolCallParser.stripToolBlocks(secondReply)
+            if (visible.isNotBlank()) addSynapseMessage(visible, model.displayName)
+            return
+        }
+        // Second round of tool calls: execute once more, no further follow-up.
+        val results2 = mutableListOf<String>()
+        for (call in parsed2.calls) {
+            val result = toolExecutor.execute(call)
+            addSynapseMessage(result.statusLine)
+            results2.add("- ${call.name}: ${result.text}")
+        }
+        val visible2 = ToolCallParser.stripToolBlocks(secondReply)
+        if (visible2.isNotBlank()) addSynapseMessage(visible2, model.displayName)
+        else addSynapseMessage("Pronto — executei: ${results2.joinToString("; ")}", model.displayName)
+    }
+
+    /**
+     * Plan → act → observe loop for multi-step requests. Asks the model
+     * for a short numbered plan, executes it step by step (one retry per
+     * failed step), shows progress, and asks the model for a final summary.
+     * Returns false only when the model produced no usable plan, so the
+     * caller can fall back to normal chat.
+     */
+    private suspend fun runPlanMode(
+        model: AiModel,
+        apiKey: String,
+        provider: AiProvider,
+        userText: String,
+        skillSystem: SkillSystem
+    ): Boolean {
+        val planInstruction = "PLANO: responda SOMENTE com um plano numerado de no máximo 6 passos " +
+            "para cumprir o pedido do usuário. Cada passo é uma chamada de ferramenta no formato " +
+            "```tool {\"name\": \"...\", \"args\": {...}}``` (uma por passo) ou uma frase curta. " +
+            "Não escreva nada fora da lista numerada."
+        val planResult = provider.chat(
+            model, memory.messages, memory.facts, apiKey,
+            skillSystem.base + "\n\n" + skillSystem.tools + "\n\n" + planInstruction
+        )
+        val planText = planResult.getOrNull()
+        if (planText == null) {
+            addSynapseMessage(AiRouter.friendlyError(model, planResult.exceptionOrNull() ?: Exception("erro")))
+            return true
+        }
+        val steps = PlanExecutor.parsePlan(planText)
+        if (steps.isEmpty()) return false
+        addSynapseMessage("Montei um plano com ${steps.size} passos. Executando…")
+        val runStep: suspend (PlanStep) -> StepOutcome = { step ->
+            when (step) {
+                is PlanStep.Note -> StepOutcome(true, step.text)
+                is PlanStep.Tool -> {
+                    val result = toolExecutor.execute(step.call)
+                    var summary = result.text
+                    if (result.failedDraft != null && result.draftIssues.isNotEmpty()) {
+                        val fix = attemptCodeFix(
+                            result.failedDraft, result.draftIssues.first(), model, apiKey, provider
+                        )
+                        summary += " $fix"
+                    }
+                    StepOutcome(result.ok, summary)
+                }
+            }
+        }
+        val outcomes = PlanExecutor.execute(
+            steps,
+            onProgress = { index, total, step ->
+                addSynapseMessage("Passo $index/$total: ${step.description}…")
+            },
+            runStep = runStep
+        )
+        outcomes.forEachIndexed { index, outcome ->
+            if (!outcome.ok) {
+                addSynapseMessage("✗ Passo ${index + 1}/${steps.size}: ${outcome.summary}")
+            }
+        }
+        val summaryPrompt = "Resuma em português, em poucas frases, o que foi feito neste plano e " +
+            "o que falhou (se algo falhou):\n" +
+            outcomes.mapIndexed { index, outcome ->
+                "Passo ${index + 1}: ${if (outcome.ok) "ok" else "falhou"} — ${outcome.summary}"
+            }.joinToString("\n")
+        val summary = provider.chat(
+            model, memory.messages + ChatMessage("user", summaryPrompt), memory.facts, apiKey,
+            skillSystem.base
+        )
+        val summaryText = summary.getOrNull()
+        if (summaryText != null) {
+            addSynapseMessage(ToolCallParser.stripToolBlocks(summaryText), model.displayName)
+        } else {
+            addSynapseMessage(
+                "Plano executado: ${outcomes.count { it.ok }} de ${outcomes.size} passos concluídos.",
+                model.displayName
+            )
+        }
+        return true
+    }
+
+    /**
+     * Multi-pass research: at most 3 sequential model calls — split the
+     * question into sub-questions, answer them, then synthesize one final
+     * answer. Returns false only when no sub-questions came back, so the
+     * caller can fall back to normal chat.
+     */
+    private suspend fun runResearchMode(
+        model: AiModel,
+        apiKey: String,
+        provider: AiProvider,
+        userText: String,
+        skillSystem: SkillSystem
+    ): Boolean {
+        addSynapseMessage("Pesquisando (passo 1/3)…")
+        val splitResult = provider.chat(
+            model,
+            listOf(ChatMessage("user", "Divida esta pergunta em até 3 sub-perguntas numeradas, sem responder ainda: \"$userText\"")),
+            memory.facts, apiKey, skillSystem.base
+        )
+        val splitText = splitResult.getOrNull()
+        if (splitText == null) {
+            addSynapseMessage(AiRouter.friendlyError(model, splitResult.exceptionOrNull() ?: Exception("erro")))
+            return true
+        }
+        val subQuestions = PlanExecutor.parseNumberedItems(splitText, 3)
+        if (subQuestions.isEmpty()) return false
+        addSynapseMessage("Pesquisando (passo 2/3)…")
+        // Pergunta de web: busca de verdade antes de responder, para as
+        // sub-perguntas serem respondidas com o que está na internet agora
+        // (e não só com o que o modelo lembra). Sem chave, sem cadastro.
+        val webContext = if (AiRouter.isWebTask(userText)) {
+            withContext(Dispatchers.IO) { WebSearch.search(userText).getOrNull() }
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { results ->
+                    "\n\nResultados da busca na web (use-os e cite as fontes quando responder):\n" +
+                        results.joinToString("\n") { "- ${it.title} — ${it.url}\n  ${it.snippet}" }
+                }.orEmpty()
+        } else {
+            ""
+        }
+        val answerResult = provider.chat(
+            model,
+            listOf(
+                ChatMessage(
+                    "user",
+                    "Responda cada uma destas sub-perguntas de forma direta e completa, em português:\n" +
+                        subQuestions.mapIndexed { index, question -> "${index + 1}. $question" }.joinToString("\n") +
+                        webContext
+                )
+            ),
+            memory.facts, apiKey, skillSystem.base
+        )
+        val answers = answerResult.getOrNull()
+        if (answers == null) {
+            addSynapseMessage(AiRouter.friendlyError(model, answerResult.exceptionOrNull() ?: Exception("erro")))
+            return true
+        }
+        addSynapseMessage("Pesquisando (passo 3/3)…")
+        val synthesisResult = provider.chat(
+            model,
+            listOf(
+                ChatMessage(
+                    "user",
+                    "Junte as respostas abaixo em uma única resposta final, clara e organizada, em português. " +
+                        "Pergunta original: \"$userText\"\n\nRespostas:\n$answers"
+                )
+            ),
+            memory.facts, apiKey, skillSystem.base
+        )
+        val final = synthesisResult.getOrNull()
+        if (final == null) {
+            addSynapseMessage(AiRouter.friendlyError(model, synthesisResult.exceptionOrNull() ?: Exception("erro")))
+            return true
+        }
+        addSynapseMessage(ToolCallParser.stripToolBlocks(final), model.displayName)
+        return true
+    }
+
+    /**
+     * One attempt to fix a file that failed the self-check: sends the
+     * file and the issue to the model, writes back the corrected file
+     * from the fenced block it returns, and re-checks the project.
+     */
+    private suspend fun attemptCodeFix(
+        project: GeneratedProject,
+        issue: CheckIssue,
+        model: AiModel,
+        apiKey: String,
+        provider: AiProvider
+    ): String {
+        val file = File(project.directory, issue.file)
+        val content = runCatching { file.readText() }.getOrNull()
+            ?: return "Não consegui ler o arquivo ${issue.file} para corrigir."
+        val prompt = "O arquivo ${issue.file} do projeto ${project.appName} tem este problema: ${issue.message}. " +
+            "Devolva o arquivo COMPLETO corrigido dentro de um bloco de código (```), sem escrever nada fora do bloco."
+        val fixCall = provider.chat(
+            model,
+            listOf(ChatMessage("user", prompt)),
+            memory.facts, apiKey
+        )
+        val reply = fixCall.getOrNull()
+            ?: return "Tentei corrigir ${issue.file}, mas o modelo não respondeu. Problema: ${issue.message}"
+        val fixed = SelfCheck.extractFencedCode(reply)
+        if (fixed.isNullOrBlank()) {
+            return "Tentei corrigir ${issue.file}, mas o modelo não devolveu o arquivo corrigido. Problema: ${issue.message}"
+        }
+        runCatching { file.writeText(fixed) }.onFailure {
+            return "Não consegui salvar a correção de ${issue.file}."
+        }
+        val recheck = SelfCheck.check(project)
+        return if (recheck.passed) {
+            "Corrigi ${issue.file} e a verificação passou. O projeto está pronto."
+        } else {
+            val remaining = recheck.issues.joinToString("; ") { "${it.file}: ${it.message}" }
+            "Corrigi ${issue.file}, mas a verificação ainda encontrou problemas: $remaining"
+        }
+    }
+
+    /** Model chosen by the picker chip, or the router in "Automático" mode. */
+    private fun resolveModel(text: String): AiModel? {
+        val selected = _state.value.selectedModelId
+        if (selected != ModelCatalog.SELECTION_AUTO) {
+            return ModelCatalog.byId(selected)
+        }
+        return AiRouter.chooseAuto(text, settings.hasGeminiKey, settings.hasOpenRouterKey)
+    }
+
+    /** Model picker on the chat screen. "auto" restores automatic routing. */
+    fun selectModel(modelId: String) {
+        val valid = modelId == ModelCatalog.SELECTION_AUTO || ModelCatalog.byId(modelId) != null
+        if (valid) _state.update { it.copy(selectedModelId = modelId) }
     }
 
     /** User confirmed the call in the in-app dialog. */
@@ -210,17 +721,37 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun saveSettings(geminiKey: String, neonUrl: String, clearKey: Boolean) {
+    fun saveSettings(
+        geminiKey: String,
+        neonUrl: String,
+        clearKey: Boolean,
+        openRouterKey: String = "",
+        clearOpenRouterKey: Boolean = false
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             when {
                 clearKey -> settings.clearKey()
                 geminiKey.isNotBlank() -> settings.geminiApiKey = geminiKey
                 // Blank key field with no "clear" tick keeps the saved key.
             }
+            when {
+                clearOpenRouterKey -> settings.clearOpenRouterKey()
+                openRouterKey.isNotBlank() -> settings.openRouterApiKey = openRouterKey
+            }
             settings.neonDatabaseUrl = neonUrl
-            _state.update { it.copy(hasGeminiKey = settings.hasGeminiKey, neonUrl = settings.neonDatabaseUrl) }
+            _state.update {
+                it.copy(
+                    hasGeminiKey = settings.hasGeminiKey,
+                    hasOpenRouterKey = settings.hasOpenRouterKey,
+                    neonUrl = settings.neonDatabaseUrl
+                )
+            }
+            val keys = listOfNotNull(
+                "Gemini".takeIf { settings.hasGeminiKey },
+                "OpenRouter".takeIf { settings.hasOpenRouterKey }
+            )
             addSynapseMessage(
-                if (settings.hasGeminiKey) "Ajustes salvos. Chave guardada só neste celular."
+                if (keys.isNotEmpty()) "Ajustes salvos. Chave(s) guardada(s) só neste celular: ${keys.joinToString(" e ")}."
                 else "Ajustes salvos. Sem chave da IA, o chat continua funcionando para comandos e ações no celular."
             )
         }
@@ -251,9 +782,31 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             val project = projectGenerator.generate(appName.trim(), packageName.trim().lowercase(), description.trim())
             _state.update { it.copy(generatedProject = project, isGenerating = false) }
+            val check = SelfCheck.check(project)
+            if (check.passed) {
+                addSynapseMessage(
+                    "Projeto \"${project.appName}\" gerado no celular, com ${project.files.size} arquivos. " +
+                        "Verificação automática: passou (todos os arquivos existem e o código está equilibrado). " +
+                        "Veja os passos na aba Criar app para enviar ao GitHub e compilar na nuvem."
+                )
+                return@launch
+            }
+            val issueText = check.issues.joinToString("; ") { "${it.file}: ${it.message}" }
+            // One attempt to fix with the model, if a key is configured.
+            val resolved = resolveModelAndKey("corrija o código deste app", silent = true)
+            if (resolved == null) {
+                addSynapseMessage(
+                    "Projeto \"${project.appName}\" gerado com ${project.files.size} arquivos, mas a verificação encontrou problemas: $issueText. " +
+                        "Configure uma chave em Ajustes para eu tentar corrigir, ou revise os arquivos na aba Criar app."
+                )
+                return@launch
+            }
+            val fix = attemptCodeFix(
+                project, check.issues.first(), resolved.model, resolved.apiKey, resolved.provider
+            )
             addSynapseMessage(
-                "Projeto \"${project.appName}\" gerado no celular, com ${project.files.size} arquivos. " +
-                    "Veja os passos na aba Criar app para enviar ao GitHub e compilar na nuvem."
+                "Projeto \"${project.appName}\" gerado com ${project.files.size} arquivos. " +
+                    "Verificação encontrou: $issueText. $fix"
             )
         }
     }
@@ -265,5 +818,11 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
     private suspend fun addSynapseMessage(text: String) {
         addMessage(ChatMessage("synapse", text))
+    }
+
+    private suspend fun addSynapseMessage(text: String, modelLabel: String) {
+        // Model replies carry the skills auto-activated for this turn.
+        val skillsLabel = currentTurnSkills.joinToString(" • ") { it.name }
+        addMessage(ChatMessage("synapse", text, model = modelLabel, skills = skillsLabel))
     }
 }
