@@ -120,7 +120,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                         "synapse",
                         "Olá! Eu sou o Synapse. Minha prioridade é abrir apps e executar ações para você — é só me pedir, por exemplo: \"abre o WhatsApp\".\n\n" +
                             "Também faço alarme, lembrete e ligação (a ligação eu sempre confirmo com você antes). " +
-                            "Para conversar com a IA, configure uma chave em Ajustes: a do Gemini (grátis, no Google AI Studio) ou a do OpenRouter (uma só chave libera Claude, GPT, DeepSeek e mais — os modelos grátis não precisam de cartão). " +
+                            "Para conversar com a IA, configure uma chave em Ajustes: a do Gemini (grátis, no Google AI Studio) ou a do OpenRouter (uma só chave libera Claude, GPT, Muse Ember e mais — os modelos grátis não precisam de cartão). " +
                             "No modo Automático eu escolho a melhor IA para cada pedido: código vai para o melhor modelo de código, pergunta rápida vai para um modelo rápido. " +
                             "Quando você pede, eu uso ferramentas (abrir apps, lembretes, rascunho de app), monto um plano para pedidos com vários passos e pesquiso em até 3 passos quando a pergunta precisa de mais profundidade. " +
                             "Tenho 26 skills que ativam sozinhas conforme o pedido — teste, depuração, revisão de código, estratégia, pesquisa — e o Modo Real ligado: falo direto, sem bajulação, e digo quando uma ideia está errada. " +
@@ -390,6 +390,56 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
     /** A resolved model + key + provider, or null (guidance already shown). */
     private data class ResolvedModel(val model: AiModel, val apiKey: String, val provider: AiProvider)
 
+    /** Verified free models available for the automatic 429 fallback, in preference order. */
+    private fun freeFallbackCandidates(excludeId: String): List<ResolvedModel> {
+        val out = mutableListOf<ResolvedModel>()
+        if (settings.hasGeminiKey) {
+            ModelCatalog.byId("gemini-3.8-flash")?.takeIf { it.id != excludeId }?.let { model ->
+                providers[model.providerId]?.let { out.add(ResolvedModel(model, settings.geminiApiKey, it)) }
+            }
+        }
+        if (settings.hasOpenRouterKey) {
+            ModelCatalog.byId("meta/muse-ember-1.1:free")?.takeIf { it.id != excludeId }?.let { model ->
+                providers[model.providerId]?.let { out.add(ResolvedModel(model, settings.openRouterApiKey, it)) }
+            }
+        }
+        return out
+    }
+
+    private fun isQuotaError(text: String): Boolean {
+        val lower = text.lowercase()
+        return "429" in text || "sem cota" in lower || "resource_exhausted" in lower
+    }
+
+    /**
+     * One provider call with a single automatic fallback: if the chosen
+     * model fails with 429 (sem cota — e.g. a free key calling a paid
+     * model), retry once with a verified free model and say so in chat.
+     * Takes and returns a [ResolvedModel] so the fallback carries its own
+     * key and provider — the reply label always names the model that
+     * actually answered.
+     */
+    private suspend fun chatWithFallback(
+        resolved: ResolvedModel,
+        messages: List<ChatMessage>,
+        facts: List<String>,
+        extraSystem: String = ""
+    ): Pair<ResolvedModel, Result<String>> {
+        val first = resolved.provider.chat(resolved.model, messages, facts, resolved.apiKey, extraSystem)
+        if (first.isSuccess) return resolved to first
+        val errText = first.exceptionOrNull()?.message.orEmpty()
+        if (!isQuotaError(errText)) return resolved to first
+        val fallback = freeFallbackCandidates(excludeId = resolved.model.id).firstOrNull()
+            ?: return resolved to first
+        val second = fallback.provider.chat(fallback.model, messages, facts, fallback.apiKey, extraSystem)
+        if (second.isSuccess) {
+            addSynapseMessage(
+                "O ${resolved.model.displayName} estava sem cota, então respondi com o ${fallback.model.displayName} (grátis)."
+            )
+        }
+        return fallback to second
+    }
+
     private suspend fun resolveModelAndKey(text: String, silent: Boolean = false): ResolvedModel? {
         val model = resolveModel(text)
         if (model == null) {
@@ -433,18 +483,21 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         skillSystem: SkillSystem
     ) {
         val extraSystem = skillSystem.base + "\n\n" + skillSystem.tools
-        val first = provider.chat(
-            model, memory.messages, memory.facts, apiKey, extraSystem
+        // The model that actually answers (may be the free fallback after a 429).
+        var answering = ResolvedModel(model, apiKey, provider)
+        val (firstResolved, first) = chatWithFallback(
+            answering, memory.messages, memory.facts, extraSystem
         )
+        answering = firstResolved
         val firstReply = first.getOrNull()
         if (firstReply == null) {
-            addSynapseMessage(AiRouter.friendlyError(model, first.exceptionOrNull() ?: Exception("erro")))
+            addSynapseErrorMessage(AiRouter.friendlyError(answering.model, first.exceptionOrNull() ?: Exception("erro")))
             return
         }
         val parsed = ToolCallParser.parse(firstReply)
         val visibleFirst = ToolCallParser.stripToolBlocks(firstReply)
         if (parsed.calls.isEmpty()) {
-            if (visibleFirst.isNotBlank()) addSynapseMessage(visibleFirst, model.displayName)
+            if (visibleFirst.isNotBlank()) addSynapseMessage(visibleFirst, answering.model.displayName)
             if (parsed.rejected.isNotEmpty()) {
                 addSynapseMessage("Não consegui usar uma ferramenta: ${parsed.rejected.joinToString(" ")}")
             }
@@ -457,30 +510,31 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             results.add("- ${call.name}: ${result.text}")
             if (result.failedDraft != null && result.draftIssues.isNotEmpty()) {
                 val fix = attemptCodeFix(
-                    result.failedDraft, result.draftIssues.first(), model, apiKey, provider
+                    result.failedDraft, result.draftIssues.first(), answering.model, answering.apiKey, answering.provider
                 )
                 addSynapseMessage(fix)
             }
         }
-        if (visibleFirst.isNotBlank()) addSynapseMessage(visibleFirst, model.displayName)
+        if (visibleFirst.isNotBlank()) addSynapseMessage(visibleFirst, answering.model.displayName)
         val followUp = ChatMessage(
             "user",
             "Resultados das ferramentas que você pediu:\n${results.joinToString("\n")}\n\n" +
                 "Responda ao usuário em português, de forma direta, usando esses resultados. " +
                 "Não repita as chamadas de ferramenta."
         )
-        val second = provider.chat(
-            model, memory.messages + followUp, memory.facts, apiKey, extraSystem
+        val (secondResolved, second) = chatWithFallback(
+            answering, memory.messages + followUp, memory.facts, extraSystem
         )
+        answering = secondResolved
         val secondReply = second.getOrNull()
         if (secondReply == null) {
-            addSynapseMessage(AiRouter.friendlyError(model, second.exceptionOrNull() ?: Exception("erro")))
+            addSynapseErrorMessage(AiRouter.friendlyError(answering.model, second.exceptionOrNull() ?: Exception("erro")))
             return
         }
         val parsed2 = ToolCallParser.parse(secondReply)
         if (parsed2.calls.isEmpty()) {
             val visible = ToolCallParser.stripToolBlocks(secondReply)
-            if (visible.isNotBlank()) addSynapseMessage(visible, model.displayName)
+            if (visible.isNotBlank()) addSynapseMessage(visible, answering.model.displayName)
             return
         }
         // Second round of tool calls: execute once more, no further follow-up.
@@ -491,8 +545,8 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             results2.add("- ${call.name}: ${result.text}")
         }
         val visible2 = ToolCallParser.stripToolBlocks(secondReply)
-        if (visible2.isNotBlank()) addSynapseMessage(visible2, model.displayName)
-        else addSynapseMessage("Pronto — executei: ${results2.joinToString("; ")}", model.displayName)
+        if (visible2.isNotBlank()) addSynapseMessage(visible2, answering.model.displayName)
+        else addSynapseMessage("Pronto — executei: ${results2.joinToString("; ")}", answering.model.displayName)
     }
 
     /**
@@ -513,13 +567,14 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             "para cumprir o pedido do usuário. Cada passo é uma chamada de ferramenta no formato " +
             "```tool {\"name\": \"...\", \"args\": {...}}``` (uma por passo) ou uma frase curta. " +
             "Não escreva nada fora da lista numerada."
-        val planResult = provider.chat(
-            model, memory.messages, memory.facts, apiKey,
+        val (planResolved, planResult) = chatWithFallback(
+            ResolvedModel(model, apiKey, provider),
+            memory.messages, memory.facts,
             skillSystem.base + "\n\n" + skillSystem.tools + "\n\n" + planInstruction
         )
         val planText = planResult.getOrNull()
         if (planText == null) {
-            addSynapseMessage(AiRouter.friendlyError(model, planResult.exceptionOrNull() ?: Exception("erro")))
+            addSynapseErrorMessage(AiRouter.friendlyError(planResolved.model, planResult.exceptionOrNull() ?: Exception("erro")))
             return true
         }
         val steps = PlanExecutor.parsePlan(planText)
@@ -558,13 +613,14 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             outcomes.mapIndexed { index, outcome ->
                 "Passo ${index + 1}: ${if (outcome.ok) "ok" else "falhou"} — ${outcome.summary}"
             }.joinToString("\n")
-        val summary = provider.chat(
-            model, memory.messages + ChatMessage("user", summaryPrompt), memory.facts, apiKey,
+        val (summaryResolved, summary) = chatWithFallback(
+            ResolvedModel(model, apiKey, provider),
+            memory.messages + ChatMessage("user", summaryPrompt), memory.facts,
             skillSystem.base
         )
         val summaryText = summary.getOrNull()
         if (summaryText != null) {
-            addSynapseMessage(ToolCallParser.stripToolBlocks(summaryText), model.displayName)
+            addSynapseMessage(ToolCallParser.stripToolBlocks(summaryText), summaryResolved.model.displayName)
         } else {
             addSynapseMessage(
                 "Plano executado: ${outcomes.count { it.ok }} de ${outcomes.size} passos concluídos.",
@@ -588,14 +644,14 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         skillSystem: SkillSystem
     ): Boolean {
         addSynapseMessage("Pesquisando (passo 1/3)…")
-        val splitResult = provider.chat(
-            model,
+        val (splitResolved, splitResult) = chatWithFallback(
+            ResolvedModel(model, apiKey, provider),
             listOf(ChatMessage("user", "Divida esta pergunta em até 3 sub-perguntas numeradas, sem responder ainda: \"$userText\"")),
-            memory.facts, apiKey, skillSystem.base
+            memory.facts, skillSystem.base
         )
         val splitText = splitResult.getOrNull()
         if (splitText == null) {
-            addSynapseMessage(AiRouter.friendlyError(model, splitResult.exceptionOrNull() ?: Exception("erro")))
+            addSynapseErrorMessage(AiRouter.friendlyError(splitResolved.model, splitResult.exceptionOrNull() ?: Exception("erro")))
             return true
         }
         val subQuestions = PlanExecutor.parseNumberedItems(splitText, 3)
@@ -614,8 +670,8 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         } else {
             ""
         }
-        val answerResult = provider.chat(
-            model,
+        val (answerResolved, answerResult) = chatWithFallback(
+            ResolvedModel(model, apiKey, provider),
             listOf(
                 ChatMessage(
                     "user",
@@ -624,16 +680,16 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                         webContext
                 )
             ),
-            memory.facts, apiKey, skillSystem.base
+            memory.facts, skillSystem.base
         )
         val answers = answerResult.getOrNull()
         if (answers == null) {
-            addSynapseMessage(AiRouter.friendlyError(model, answerResult.exceptionOrNull() ?: Exception("erro")))
+            addSynapseErrorMessage(AiRouter.friendlyError(answerResolved.model, answerResult.exceptionOrNull() ?: Exception("erro")))
             return true
         }
         addSynapseMessage("Pesquisando (passo 3/3)…")
-        val synthesisResult = provider.chat(
-            model,
+        val (synthesisResolved, synthesisResult) = chatWithFallback(
+            ResolvedModel(model, apiKey, provider),
             listOf(
                 ChatMessage(
                     "user",
@@ -641,14 +697,14 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                         "Pergunta original: \"$userText\"\n\nRespostas:\n$answers"
                 )
             ),
-            memory.facts, apiKey, skillSystem.base
+            memory.facts, skillSystem.base
         )
         val final = synthesisResult.getOrNull()
         if (final == null) {
-            addSynapseMessage(AiRouter.friendlyError(model, synthesisResult.exceptionOrNull() ?: Exception("erro")))
+            addSynapseErrorMessage(AiRouter.friendlyError(synthesisResolved.model, synthesisResult.exceptionOrNull() ?: Exception("erro")))
             return true
         }
-        addSynapseMessage(ToolCallParser.stripToolBlocks(final), model.displayName)
+        addSynapseMessage(ToolCallParser.stripToolBlocks(final), synthesisResolved.model.displayName)
         return true
     }
 
@@ -669,10 +725,10 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             ?: return "Não consegui ler o arquivo ${issue.file} para corrigir."
         val prompt = "O arquivo ${issue.file} do projeto ${project.appName} tem este problema: ${issue.message}. " +
             "Devolva o arquivo COMPLETO corrigido dentro de um bloco de código (```), sem escrever nada fora do bloco."
-        val fixCall = provider.chat(
-            model,
+        val (_, fixCall) = chatWithFallback(
+            ResolvedModel(model, apiKey, provider),
             listOf(ChatMessage("user", prompt)),
-            memory.facts, apiKey
+            memory.facts
         )
         val reply = fixCall.getOrNull()
             ?: return "Tentei corrigir ${issue.file}, mas o modelo não respondeu. Problema: ${issue.message}"
@@ -811,7 +867,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 // Uma falha na geração ou na verificação nunca pode derrubar o app:
                 // mostra o erro no chat e libera o botão para tentar de novo.
                 _state.update { it.copy(isGenerating = false) }
-                addSynapseMessage(
+                addSynapseErrorMessage(
                     "Não consegui gerar o projeto: ${e.message ?: "erro desconhecido"}. " +
                         "Tenta de novo ou me diz o que apareceu."
                 )
@@ -851,12 +907,26 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private suspend fun addMessage(message: ChatMessage) {
-        withContext(Dispatchers.IO) { memory.addMessage(message) }
+        withContext(Dispatchers.IO) {
+            // Consecutive identical system messages (ex.: "Ajustes salvos"
+            // tapped twice in a row) collapse into one bubble instead of
+            // repeating in the chat. User messages are never deduped.
+            val last = memory.messages.lastOrNull()
+            if (message.role == "synapse" && last?.role == "synapse" && last.text == message.text) {
+                return@withContext
+            }
+            memory.addMessage(message)
+        }
         _state.update { it.copy(messages = memory.messages.toList()) }
     }
 
     private suspend fun addSynapseMessage(text: String) {
         addMessage(ChatMessage("synapse", text))
+    }
+
+    /** Error replies (quota, invalid key, model not found): rendered as an error card, not a plain bubble. */
+    private suspend fun addSynapseErrorMessage(text: String) {
+        addMessage(ChatMessage("synapse", text, isError = true))
     }
 
     private suspend fun addSynapseMessage(text: String, modelLabel: String) {
