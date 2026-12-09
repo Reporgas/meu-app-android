@@ -74,7 +74,7 @@ import com.meuapp.ai.ModelCatalog
 import com.meuapp.data.ChatMessage
 
 /**
- * Estrutura v1.5.2 ("Central de Comando" + Nemotron grátis).
+ * Estrutura v1.5.3 ("Central de Comando" + Nemotron Ultra + Agir por Gustavo).
  *
  * - Primeira tela é o Início: status (chaves, Modo Real, skills) e ações
  *   rápidas. Depois, 5 destinos na barra inferior, sempre com ícone e
@@ -90,7 +90,7 @@ fun SynapseApp(viewModel: SynapseViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Synapse • v1.5.2") },
+                title = { Text("Synapse • v1.5.3") },
                 actions = {
                     if (state.tab != Tab.SETTINGS) {
                         IconButton(onClick = { viewModel.setTab(Tab.SETTINGS) }) {
@@ -842,8 +842,8 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
         Spacer(modifier = Modifier.height(12.dp))
         Text("Chave da NVIDIA (Nemotron): " + if (state.hasNvidiaKey) "configurada" else "não configurada")
         Text(
-            "Grátis, sem cartão: crie uma conta em build.nvidia.com e gere a chave (começa com "nvapi-"). " +
-                "Libera o Nemotron 3.5 Super VL e o Nemotron 3 Ultra direto na NVIDIA, com limite bem maior que o do OpenRouter (~10.000 requisições/dia). " +
+            "Grátis, sem cartão: crie uma conta em build.nvidia.com e gere a chave (começa com 'nvapi-'). " +
+                "Libera o Nemotron 3 Ultra e o Nemotron 3.5 Super VL direto na NVIDIA, com limite bem maior que o do OpenRouter (~10.000 requisições/dia). " +
                 "Sem a chave, o mesmo Nemotron funciona via OpenRouter, com limite de 50 requisições/dia.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
