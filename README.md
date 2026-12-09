@@ -1,6 +1,14 @@
-# Synapse v2.4
+# Synapse v2.4.1
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+
+## O que mudou na v2.4.1 — chat que funciona com chave grátis (v1.5.1)
+
+- **Causa do 429 corrigida**: Neon e Hydrogen são modelos pagos (US$ 3/US$ 15 e US$ 1,50/US$ 7,50 por 1M de tokens) e a chave grátis do Google AI Studio tem cota 0 para eles — o Google responde 429. O app marcava o Hydrogen como grátis e o modo Automático mandava tudo para ele, então até um "oi" falhava. Agora Neon e Hydrogen são "Pago" no catálogo e o modo Automático nunca escolhe um modelo pago sozinho: usa o Gemini 3.8 Flash (grátis, com chave do Google) ou o Muse Ember (grátis, no OpenRouter).
+- **DeepSeek morto removido**: `deepseek/deepseek-chat:free` não existe no catálogo do OpenRouter (verificado ao vivo) — era um slug morto. Os gratuitos agora são `meta/muse-ember-1.1:free` (padrão) e `recursive/flint-v1.1:free`, ambos com preço 0 no catálogo ao vivo. O slug do Kimi também foi corrigido (`moonshotai/kimi-k3.1` não existe; o certo é `moonshotai/kimi-k3`).
+- **Fallback automático no 429**: se o modelo escolhido (mesmo um pago tocado à mão) responder 429, o app tenta uma vez o modelo gratuito e avisa na conversa ("estava sem cota, então respondi com o..."). O rótulo "— via modelo" sempre mostra quem respondeu de verdade.
+- **Erros específicos, sem culpar a chave**: o app lê o `error.message` do provedor e mostra o motivo real — 429 diz que a chave grátis não cobre modelos pagos, 404 diz modelo não encontrado, 401/403 diz chave inválida. O texto genérico "Verifique a chave em Ajustes" não aparece mais.
+- **Chat polido**: erros da IA aparecem num cartão próprio (borda e ícone de aviso), não num balão cinza; a lista de mensagens tem margem no topo e embaixo (nenhum balão cortado na borda); as fileiras de chips rolam até o fim sem cortar o último; mensagens idênticas seguidas de "Ajustes salvos" não se repetem mais.
 
 ## O que mudou na v2.4 — redesign "Central de Comando" (v1.5.0)
 
@@ -36,25 +44,26 @@ Assistente pessoal para Android, com chat com várias IAs, memória no celular, 
 
 ## O que mudou na v2
 
-- **Várias IAs no mesmo chat**: além do Gemini direto, o Synapse agora fala com Claude, GPT, DeepSeek, Kimi, GLM e Grok através do OpenRouter — uma só chave do OpenRouter libera todos eles. Cada resposta mostra qual modelo respondeu (ex.: "— via Claude Fable 5.2").
-- **Modo Automático (padrão)**: o Synapse escolhe a melhor IA para cada pedido. Pedido de código ou de criar app vai para o melhor modelo de código que você tiver chave (Neon, ou Claude Fable 5.2 no OpenRouter); pergunta rápida vai para um modelo rápido e barato (Hydrogen ou DeepSeek grátis); o resto vai para o Neon ou o Claude Sonnet.
-- **Escolha manual**: na tela de conversa há botões para fixar um modelo — Automático, Neon, Claude Fable, GPT Sol, DeepSeek (Grátis) ou Rápido.
-- **Modelos grátis marcados**: na lista, os modelos gratuitos aparecem como "Grátis" e os pagos como "Pago (créditos OpenRouter)".
+- **Várias IAs no mesmo chat**: além do Gemini direto, o Synapse agora fala com Claude, GPT, Muse Ember, Kimi, GLM e Grok através do OpenRouter — uma só chave do OpenRouter libera todos eles. Cada resposta mostra qual modelo respondeu (ex.: "— via Claude Fable 5.2").
+- **Modo Automático (padrão)**: o Synapse escolhe a melhor IA para cada pedido — e nunca escolhe um modelo pago sozinho (desde a v2.4.1). Pedido de código vai para o Muse Ember (grátis) ou o Gemini 3.8 Flash (grátis); pergunta rápida e o resto vão para o Flash ou o Muse Ember. Modelos pagos (Neon, Hydrogen, Claude Fable...) só respondem quando você toca neles no seletor.
+- **Escolha manual**: na tela de conversa há botões para fixar um modelo — Automático, Neon • Pago, Claude Fable • Pago, GPT Sol • Pago, Muse Ember • Grátis ou Flash • Grátis.
+- **Modelos grátis marcados**: na lista, os modelos gratuitos aparecem como "Grátis" e os pagos como "Pago (créditos OpenRouter)" ou "Pago (plano Google)".
 
 ## Modelos (catálogo em `ai/ModelCatalog.kt`)
 
 | Modelo | Provedor | Custo | Melhor para |
 |---|---|---|---|
-| Gemini 4 Neon | Gemini direto | Pago (cota grátis no AI Studio) | Código |
-| Gemini 4 Hydrogen | Gemini direto | Grátis | Perguntas rápidas |
+| Gemini 4 Neon | Gemini direto | Pago (a chave grátis NÃO cobre) | Código |
+| Gemini 4 Hydrogen | Gemini direto | Pago (a chave grátis NÃO cobre) | Perguntas rápidas |
 | Gemini 3.8 Flash | Gemini direto | Grátis | Conversa geral |
 | Claude Fable 5.2 | OpenRouter | Pago | Código (projetos grandes) |
 | Claude Opus 5.5 | OpenRouter | Pago | Código (trabalho longo) |
 | Claude Sonnet 5.5 | OpenRouter | Pago | Conversa geral |
 | GPT-6.2 Astra | OpenRouter | Pago | Código (tarefas difíceis) |
 | GPT-6.2 Sol | OpenRouter | Pago | Código (bom e barato) |
-| DeepSeek | OpenRouter | **Grátis** | Código |
-| Kimi K3.1 | OpenRouter | Pago | Código |
+| Muse Ember | OpenRouter | **Grátis** | Código |
+| Flint | OpenRouter | **Grátis** | Código |
+| Kimi K3 | OpenRouter | Pago | Código |
 | GLM-5.4 | OpenRouter | Pago | Código |
 | Grok 4.7 | OpenRouter | Pago | Conversa geral |
 | Gemini 4 Neon (via OpenRouter) | OpenRouter | Pago | Código (sem chave do Gemini) |
@@ -65,8 +74,8 @@ Se um modelo mudar de nome no provedor, basta trocar o `id` dele no `ModelCatalo
 
 As chaves são digitadas dentro do app, em Ajustes, e ficam guardadas só no celular, em armazenamento criptografado. Elas nunca ficam no código nem em nenhum arquivo do repositório, e só são enviadas do celular para a API de cada provedor.
 
-- **Chave do Gemini** — grátis no Google AI Studio (aistudio.google.com). Libera Neon, Hydrogen e Flash direto.
-- **Chave do OpenRouter** — conta grátis em openrouter.ai (a chave começa com `sk-or-…`). Uma só chave libera Claude, GPT, DeepSeek e os demais. Os modelos grátis, como o DeepSeek, funcionam sem cartão; os pagos precisam de créditos na conta.
+- **Chave do Gemini** — grátis no Google AI Studio (aistudio.google.com). Libera o Gemini 3.8 Flash (grátis). Neon e Hydrogen são pagos e não funcionam com a chave grátis.
+- **Chave do OpenRouter** — conta grátis em openrouter.ai (a chave começa com `sk-or-…`). Uma só chave libera Claude, GPT, Muse Ember e os demais. Os modelos grátis, como o Muse Ember, funcionam sem cartão; os pagos precisam de créditos na conta.
 
 Sem nenhuma chave, o chat explica o que falta e continua funcionando para comandos e ações no celular. Se um provedor der erro (chave inválida, sem créditos, limite atingido, sem internet), o app mostra o problema em português e sugere o que fazer, em vez de travar.
 
