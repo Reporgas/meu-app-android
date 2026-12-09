@@ -131,7 +131,8 @@ object SelfCheck {
             lastIndex = match.range.first
             val closing = match.groupValues[1] == "/"
             val name = match.groupValues[2]
-            val selfClosing = match.groupValues[4] == "/"
+            // Grupo 3 é a barra de tag auto-fechada (ex.: <activity />).
+            val selfClosing = match.groupValues[3] == "/"
             when {
                 closing -> {
                     if (stack.isEmpty() || stack.last() != name) {
