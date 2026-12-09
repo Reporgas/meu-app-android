@@ -44,5 +44,14 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".receiver.AlarmReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.meuapp.ACTION_ALARM" />
+            </intent-filter>
+        </receiver>
+
     </application>
 </manifest>
