@@ -349,7 +349,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         }
         val bodies = withContext(Dispatchers.IO) {
             routed.mapNotNull { scored ->
-                SkillRegistry.loadBody(application.assets, scored.skill.slug)
+                SkillRegistry.loadBody(getApplication<Application>().assets, scored.skill.slug)
                     ?.let { body -> scored.skill to body }
             }
         }
