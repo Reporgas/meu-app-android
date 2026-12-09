@@ -3,6 +3,7 @@ package com.meuapp.ui
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -39,6 +41,7 @@ import com.meuapp.SynapseViewModel
 import com.meuapp.Tab
 import com.meuapp.actions.AppLauncher
 import com.meuapp.actions.InstalledApp
+import com.meuapp.ai.ModelCatalog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,7 +49,7 @@ fun SynapseApp(viewModel: SynapseViewModel) {
     val state by viewModel.state.collectAsState()
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Synapse  •  v1.0") })
+            TopAppBar(title = { Text("Synapse  •  v1.4") })
         },
         bottomBar = {
             Row(
@@ -55,7 +58,9 @@ fun SynapseApp(viewModel: SynapseViewModel) {
             ) {
                 TabButton("Conversa", state.tab == Tab.CHAT, Modifier.weight(1f)) { viewModel.setTab(Tab.CHAT) }
                 TabButton("Apps", state.tab == Tab.APPS, Modifier.weight(1f)) { viewModel.setTab(Tab.APPS) }
-                TabButton("Criar app", state.tab == Tab.CREATE, Modifier.weight(1f)) { viewModel.setTab(Tab.CREATE) }
+                TabButton("Criar", state.tab == Tab.CREATE, Modifier.weight(1f)) { viewModel.setTab(Tab.CREATE) }
+                TabButton("Skills", state.tab == Tab.SKILLS, Modifier.weight(1f)) { viewModel.setTab(Tab.SKILLS) }
+                TabButton("Navegador", state.tab == Tab.BROWSER, Modifier.weight(1f)) { viewModel.setTab(Tab.BROWSER) }
                 TabButton("Ajustes", state.tab == Tab.SETTINGS, Modifier.weight(1f)) { viewModel.setTab(Tab.SETTINGS) }
             }
         }
@@ -65,6 +70,8 @@ fun SynapseApp(viewModel: SynapseViewModel) {
                 Tab.CHAT -> ChatScreen(viewModel)
                 Tab.APPS -> AppsScreen(viewModel)
                 Tab.CREATE -> CreateScreen(viewModel)
+                Tab.SKILLS -> SkillsScreen(viewModel)
+                Tab.BROWSER -> LiveBrowserScreen(viewModel)
                 Tab.SETTINGS -> SettingsScreen(viewModel)
             }
         }
@@ -127,6 +134,22 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
             OutlinedButton(onClick = { input = "alarme às " }) { Text("Alarme") }
             OutlinedButton(onClick = { input = "lembre-me de  em 10 minutos" }) { Text("Lembrete") }
             OutlinedButton(onClick = { input = "ligar para " }) { Text("Ligar") }
+            OutlinedButton(onClick = { viewModel.setTab(Tab.BROWSER) }) { Text("Navegador") }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        // Model picker: Automático (router) or one specific model.
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            for ((modelId, label) in ModelCatalog.pickerChips) {
+                val selected = state.selectedModelId == modelId
+                if (selected) {
+                    Button(onClick = { viewModel.selectModel(modelId) }) { Text(label) }
+                } else {
+                    OutlinedButton(onClick = { viewModel.selectModel(modelId) }) { Text(label) }
+                }
+            }
         }
         Spacer(modifier = Modifier.height(8.dp))
         LazyColumn(
@@ -136,7 +159,16 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
         ) {
             items(state.messages) { message ->
                 val prefix = if (message.role == "user") "Você: " else "Synapse: "
-                Text(prefix + message.text)
+                Column {
+                    Text(prefix + message.text)
+                    if (message.role == "synapse" && message.model.isNotBlank()) {
+                        Text("— via ${message.model}")
+                        Text(
+                            if (message.skills.isNotBlank()) "Skills: ${message.skills}"
+                            else "Skills: nenhuma específica"
+                        )
+                    }
+                }
             }
             if (state.isSending) {
                 item { Text("Synapse: pensando…") }
@@ -158,9 +190,9 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                 enabled = !state.isSending
             ) { Text("Enviar") }
         }
-        if (!state.hasGeminiKey) {
+        if (!state.hasGeminiKey && !state.hasOpenRouterKey) {
             Spacer(modifier = Modifier.height(6.dp))
-            Text("Sem chave da IA: o chat responde comandos e ações no celular. Coloque a chave em Ajustes para conversar com a IA.")
+            Text("Sem chave da IA: o chat responde comandos e ações no celular. Coloque uma chave em Ajustes para conversar com a IA.")
         }
     }
 }
@@ -256,17 +288,57 @@ private fun CreateScreen(viewModel: SynapseViewModel) {
 }
 
 @Composable
+private fun SkillsScreen(viewModel: SynapseViewModel) {
+    val state by viewModel.state.collectAsState()
+
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+        Text("Skills (${state.skills.size}) — ativação automática")
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            "O Synapse escolhe sozinho as skills certas para cada pedido, pelo que você escreveu — " +
+                "no máximo 2 por resposta. Não há nada para ligar ou desligar por skill: " +
+                "quando o assunto é bug, entra a depuração; quando é revisar código, entra a revisão; " +
+                "quando é uma ideia, entra a validação. O Modo Real (falar direto, sem bajulação) " +
+                "fica sempre ligado por padrão e se controla em Ajustes."
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(state.skills) { skill ->
+                Column {
+                    Text("${skill.name} — ${skill.category}")
+                    Text(skill.description)
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            "Licenças: as skills são adaptações de projetos abertos no GitHub (MIT e Apache 2.0), " +
+                "com a fonte anotada em cada arquivo. As skills Market Research e Product Analytics " +
+                "(borghei/Claude-Skills, MIT + Commons Clause) podem ser usadas dentro do Synapse, " +
+                "mas não podem ser vendidas nem oferecidas como serviço pago."
+        )
+    }
+}
+
+@Composable
 private fun SettingsScreen(viewModel: SynapseViewModel) {
     val state by viewModel.state.collectAsState()
     var keyText by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     var clearKey by remember { mutableStateOf(false) }
+    var openRouterText by remember { mutableStateOf("") }
+    var showOpenRouterKey by remember { mutableStateOf(false) }
+    var clearOpenRouterKey by remember { mutableStateOf(false) }
     var neonText by remember(state.neonUrl) { mutableStateOf(state.neonUrl) }
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
         Text("Ajustes")
         Spacer(modifier = Modifier.height(8.dp))
         Text("Chave do Gemini: " + if (state.hasGeminiKey) "configurada" else "não configurada")
+        Text("Libera o Gemini 4 Neon (melhor para código) e o Hydrogen (rápido). Pegue uma grátis em Google AI Studio (aistudio.google.com).")
         TextField(
             value = keyText,
             onValueChange = { keyText = it },
@@ -283,6 +355,24 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
             Text("Apagar a chave salva")
         }
         Spacer(modifier = Modifier.height(6.dp))
+        Text("Chave do OpenRouter: " + if (state.hasOpenRouterKey) "configurada" else "não configurada")
+        Text("Uma só chave libera Claude, GPT, DeepSeek, Kimi, GLM e Grok. Modelos marcados como \"Grátis\" funcionam numa conta grátis, sem cartão; os pagos usam créditos da conta. Crie a conta em openrouter.ai.")
+        TextField(
+            value = openRouterText,
+            onValueChange = { openRouterText = it },
+            placeholder = { Text("Cole a chave do OpenRouter aqui (sk-or-…)") },
+            visualTransformation = if (showOpenRouterKey) VisualTransformation.None else PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row {
+            Checkbox(checked = showOpenRouterKey, onCheckedChange = { showOpenRouterKey = it })
+            Text("Mostrar chave")
+        }
+        Row {
+            Checkbox(checked = clearOpenRouterKey, onCheckedChange = { clearOpenRouterKey = it })
+            Text("Apagar a chave salva")
+        }
+        Spacer(modifier = Modifier.height(6.dp))
         Text("URL do Neon (opcional, para memória na nuvem no futuro — pode deixar vazio):")
         TextField(
             value = neonText,
@@ -292,12 +382,25 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
         )
         Spacer(modifier = Modifier.height(8.dp))
         Button(onClick = {
-            viewModel.saveSettings(keyText, neonText, clearKey)
+            viewModel.saveSettings(keyText, neonText, clearKey, openRouterText, clearOpenRouterKey)
             keyText = ""
             clearKey = false
+            openRouterText = ""
+            clearOpenRouterKey = false
         }) { Text("Salvar ajustes") }
         Spacer(modifier = Modifier.height(8.dp))
-        Text("A chave fica guardada só neste celular, em armazenamento criptografado, e só é enviada para a API do Gemini. Ela nunca vai para o código nem para nenhum repositório.")
+        Text("As chaves ficam guardadas só neste celular, em armazenamento criptografado, e só são enviadas do celular para a API de cada provedor. Elas nunca vão para o código nem para nenhum repositório.")
+        Spacer(modifier = Modifier.height(12.dp))
+        Text("Modo Real e Skills automáticas")
+        Row {
+            Checkbox(checked = state.realMode, onCheckedChange = { viewModel.setRealMode(it) })
+            Text("Modo Real: respondo direto, sem bajulação, e digo quando uma ideia está errada. Ligado por padrão.")
+        }
+        Row {
+            Checkbox(checked = state.autoSkills, onCheckedChange = { viewModel.setAutoSkills(it) })
+            Text("Skills automáticas: o Synapse escolhe sozinho as skills certas para cada pedido (no máximo 2 por resposta). Ligado por padrão.")
+        }
+        Text("Não há botão para ligar ou desligar cada skill: a ativação é automática. A lista completa está na aba Skills.")
         Spacer(modifier = Modifier.height(12.dp))
         Text("Memória (fatos guardados no celular):")
         LazyColumn(modifier = Modifier.weight(1f)) {
