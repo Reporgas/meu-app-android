@@ -780,6 +780,21 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         if (appName.isBlank() || packageName.isBlank()) return
         _state.update { it.copy(isGenerating = true) }
         viewModelScope.launch(Dispatchers.IO) {
+            try {
+                generateAppInternal(appName, packageName, description)
+            } catch (e: Exception) {
+                // Uma falha na geração ou na verificação nunca pode derrubar o app:
+                // mostra o erro no chat e libera o botão para tentar de novo.
+                _state.update { it.copy(isGenerating = false) }
+                addSynapseMessage(
+                    "Não consegui gerar o projeto: ${e.message ?: "erro desconhecido"}. " +
+                        "Tenta de novo ou me diz o que apareceu."
+                )
+            }
+        }
+    }
+
+    private suspend fun generateAppInternal(appName: String, packageName: String, description: String) {
             val project = projectGenerator.generate(appName.trim(), packageName.trim().lowercase(), description.trim())
             _state.update { it.copy(generatedProject = project, isGenerating = false) }
             val check = SelfCheck.check(project)
@@ -789,7 +804,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                         "Verificação automática: passou (todos os arquivos existem e o código está equilibrado). " +
                         "Veja os passos na aba Criar app para enviar ao GitHub e compilar na nuvem."
                 )
-                return@launch
+                return
             }
             val issueText = check.issues.joinToString("; ") { "${it.file}: ${it.message}" }
             // One attempt to fix with the model, if a key is configured.
@@ -799,7 +814,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                     "Projeto \"${project.appName}\" gerado com ${project.files.size} arquivos, mas a verificação encontrou problemas: $issueText. " +
                         "Configure uma chave em Ajustes para eu tentar corrigir, ou revise os arquivos na aba Criar app."
                 )
-                return@launch
+                return
             }
             val fix = attemptCodeFix(
                 project, check.issues.first(), resolved.model, resolved.apiKey, resolved.provider
@@ -808,7 +823,6 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 "Projeto \"${project.appName}\" gerado com ${project.files.size} arquivos. " +
                     "Verificação encontrou: $issueText. $fix"
             )
-        }
     }
 
     private suspend fun addMessage(message: ChatMessage) {
