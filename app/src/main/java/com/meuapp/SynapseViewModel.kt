@@ -44,13 +44,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Tab { CHAT, APPS, CREATE, SKILLS, BROWSER, SETTINGS }
+enum class Tab { HOME, CHAT, APPS, CREATE, BROWSER, SETTINGS }
 
 data class SynapseUiState(
     val messages: List<ChatMessage> = emptyList(),
     val facts: List<String> = emptyList(),
     val isSending: Boolean = false,
-    val tab: Tab = Tab.CHAT,
+    val tab: Tab = Tab.HOME,
     val hasGeminiKey: Boolean = false,
     val hasOpenRouterKey: Boolean = false,
     /** Model id from ModelCatalog, or ModelCatalog.SELECTION_AUTO. */
@@ -67,12 +67,14 @@ data class SynapseUiState(
     val autoSkills: Boolean = true,
     /** Full skill catalog (26 skills) for the read-only Skills screen. */
     val skills: List<Skill> = emptyList(),
-    /** URL atual do navegador vivo (aba Navegador). */
+    /** URL atual do navegador vivo (aba Web). */
     val browserUrl: String = "",
     /** True enquanto uma página do navegador vivo está carregando. */
     val browserLoading: Boolean = false,
     /** True quando o usuário assumiu o controle do WebView (a IA fica de fora). */
-    val browserUserControl: Boolean = false
+    val browserUserControl: Boolean = false,
+    /** Aviso de "sem chave de IA" no chat já foi dispensado pelo usuário. */
+    val keyBannerDismissed: Boolean = false
 )
 
 class SynapseViewModel(application: Application) : AndroidViewModel(application) {
@@ -122,7 +124,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                             "No modo Automático eu escolho a melhor IA para cada pedido: código vai para o melhor modelo de código, pergunta rápida vai para um modelo rápido. " +
                             "Quando você pede, eu uso ferramentas (abrir apps, lembretes, rascunho de app), monto um plano para pedidos com vários passos e pesquiso em até 3 passos quando a pergunta precisa de mais profundidade. " +
                             "Tenho 26 skills que ativam sozinhas conforme o pedido — teste, depuração, revisão de código, estratégia, pesquisa — e o Modo Real ligado: falo direto, sem bajulação, e digo quando uma ideia está errada. " +
-                            "E agora também uso a web: peça \"pesquise...\" ou cole um link que eu busco e leio a página para resumir. Na aba Navegador tem um navegador vivo (protótipo): eu leio a página e toco em botões por você, mas login e CAPTCHA travam — aí você assume o controle na hora. " +
+                            "E agora também uso a web: peça \"pesquise...\" ou cole um link que eu busco e leio a página para resumir. Na aba Web tem um navegador vivo (protótipo): eu leio a página e toco em botões por você, mas login e CAPTCHA travam — aí você assume o controle na hora. " +
                             "Sem chave, eu continuo funcionando para comandos e ações no celular."
                     )
                 )
@@ -155,6 +157,29 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
     fun setAutoSkills(on: Boolean) {
         settings.autoSkills = on
         _state.update { it.copy(autoSkills = on) }
+    }
+
+    /** Dispensa o aviso de "sem chave de IA" no topo do chat. */
+    fun dismissKeyBanner() {
+        _state.update { it.copy(keyBannerDismissed = true) }
+    }
+
+    /** Cria um alarme a partir da tela inicial; o resultado aparece no chat. */
+    fun createAlarm(hour: Int, minute: Int, label: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = phoneActions.setAlarm(hour, minute, label)
+            addSynapseMessage(result)
+            _state.update { it.copy(tab = Tab.CHAT) }
+        }
+    }
+
+    /** Cria um lembrete a partir da tela inicial; o resultado aparece no chat. */
+    fun createReminder(text: String, delayMinutes: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = phoneActions.scheduleReminder(text, delayMinutes)
+            addSynapseMessage(result)
+            _state.update { it.copy(tab = Tab.CHAT) }
+        }
     }
 
     fun setTab(tab: Tab) {
@@ -200,7 +225,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         _state.update { it.copy(browserUserControl = on) }
     }
 
-    /** Abre uma URL no navegador vivo e mostra a aba Navegador. */
+    /** Abre uma URL no navegador vivo e mostra a aba Web. */
     fun navigateBrowser(rawUrl: String) {
         val url = WebUrl.normalize(rawUrl)
         if (url == null) {
@@ -217,13 +242,13 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
     fun readBrowserPage() {
         viewModelScope.launch {
             if (!liveBrowser.hasPage) {
-                addSynapseMessage("Nenhuma página aberta no navegador vivo ainda. Digite uma URL na aba Navegador.")
+                addSynapseMessage("Nenhuma página aberta no navegador vivo ainda. Digite uma URL na aba Web.")
                 return@launch
             }
             addSynapseMessage("Lendo a página…")
             val page = liveBrowser.readPage()
             if (page == null) {
-                addSynapseMessage("O navegador não respondeu à leitura. A página pode estar travada — tente assumir o controle na aba Navegador.")
+                addSynapseMessage("O navegador não respondeu à leitura. A página pode estar travada — tente assumir o controle na aba Web.")
                 return@launch
             }
             addSynapseMessage(
