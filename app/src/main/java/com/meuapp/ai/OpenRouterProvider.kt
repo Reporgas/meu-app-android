@@ -101,12 +101,12 @@ class OpenRouterProvider : AiProvider {
         val suffix = if (detail.isNotBlank()) " Detalhe: $detail" else ""
         return when (code) {
             401 -> "Chave do OpenRouter inválida. Confira a chave em Ajustes (ela começa com \"sk-or-\")."
-            402 -> "Sem créditos no OpenRouter para este modelo pago. Coloque créditos em openrouter.ai ou use o Muse Ember (grátis)."
+            402 -> "Sem créditos no OpenRouter para este modelo pago. Coloque créditos em openrouter.ai ou use o Nemotron 3.5 Super VL (grátis)."
             404 -> "Modelo não encontrado no OpenRouter. Ele pode ter mudado de nome — tente outro modelo.$suffix"
             429 -> if (model.tier == ModelTier.FREE) {
                 "Limite de uso atingido (código 429): muitas requisições em pouco tempo — espere um pouco e tente de novo.$suffix"
             } else {
-                "Sem cota para esse modelo (código 429): ele é pago e sua conta não tem créditos para ele — o modelo gratuito é o Muse Ember.$suffix"
+                "Sem cota para esse modelo (código 429): ele é pago e sua conta não tem créditos para ele — o modelo gratuito é o Nemotron 3.5 Super VL.$suffix"
             }
             in 500..599 -> "O OpenRouter está com problema no momento (código $code). Tente de novo em alguns minutos."
             else -> "O OpenRouter respondeu com o código $code.$suffix"
