@@ -62,7 +62,8 @@ class ToolExecutor(
     private val openExternalUrl: (String) -> String = { url -> "Não consegui abrir $url no navegador." }
 ) {
 
-    suspend fun execute(call: ToolCall): ToolResult = when (call.name) {
+    suspend fun execute(call: ToolCall): ToolResult {
+        return when (call.name) {
         "open_app" -> {
             val name = call.stringArg("appName")
                 ?: return fail("Ferramenta \"open_app\" sem o nome do app.")
@@ -289,6 +290,7 @@ class ToolExecutor(
             ToolResult(true, "Indo para $normalized no navegador vivo.", "✓ Indo para a nova página…")
         }
         else -> fail("Ferramenta desconhecida: \"${call.name}\".")
+    }
     }
 
     /**
