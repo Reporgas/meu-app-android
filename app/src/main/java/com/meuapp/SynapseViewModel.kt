@@ -18,6 +18,7 @@ import com.meuapp.ai.ModelCatalog
 import com.meuapp.ai.NvidiaProvider
 import com.meuapp.ai.OpenRouterProvider
 import com.meuapp.ai.PlanExecutor
+import com.meuapp.ai.ProjectContext
 import com.meuapp.ai.PlanStep
 import com.meuapp.ai.StepOutcome
 import com.meuapp.ai.ToolCallParser
@@ -67,7 +68,7 @@ data class SynapseUiState(
     val realMode: Boolean = true,
     /** Automatic skill activation: the router picks skills per request. Default ON. */
     val autoSkills: Boolean = true,
-    /** Full skill catalog (26 skills) for the read-only Skills screen. */
+    /** Full skill catalog (27 skills) for the read-only Skills screen. */
     val skills: List<Skill> = emptyList(),
     /** URL atual do navegador vivo (aba Web). */
     val browserUrl: String = "",
@@ -123,10 +124,10 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                         "synapse",
                         "Olá! Eu sou o Synapse. Minha prioridade é abrir apps e executar ações para você — é só me pedir, por exemplo: \"abre o WhatsApp\".\n\n" +
                             "Também faço alarme, lembrete e ligação (a ligação eu sempre confirmo com você antes). " +
-                            "Para conversar com a IA, configure uma chave em Ajustes: a da NVIDIA (grátis, em build.nvidia.com, libera o Nemotron 3.5 Super VL, o melhor gratuito para código), a do Gemini (grátis, no Google AI Studio) ou a do OpenRouter (uma só chave libera Claude, GPT, Nemotron, Muse Ember e mais — os modelos grátis não precisam de cartão). " +
+                            "Para conversar com a IA, configure uma chave em Ajustes: a da NVIDIA (grátis, em build.nvidia.com, libera o Nemotron 3 Ultra, o melhor gratuito para código, com 1M de contexto), a do Gemini (grátis, no Google AI Studio) ou a do OpenRouter (uma só chave libera Claude, GPT, Nemotron, Muse Ember e mais — os modelos grátis não precisam de cartão). " +
                             "No modo Automático eu escolho a melhor IA para cada pedido: código vai para o melhor modelo de código, pergunta rápida vai para um modelo rápido. " +
                             "Quando você pede, eu uso ferramentas (abrir apps, lembretes, rascunho de app), monto um plano para pedidos com vários passos e pesquiso em até 3 passos quando a pergunta precisa de mais profundidade. " +
-                            "Tenho 26 skills que ativam sozinhas conforme o pedido — teste, depuração, revisão de código, estratégia, pesquisa — e o Modo Real ligado: falo direto, sem bajulação, e digo quando uma ideia está errada. " +
+                            "Tenho 27 skills que ativam sozinhas conforme o pedido — teste, depuração, revisão de código, estratégia, pesquisa — e a nova skill "Agir por Gustavo": quando você pede "faz isso por mim", eu monto um plano, executo passo a passo e conto o que foi feito — e nunca pago nada nem mando mensagem para outra pessoa sem você aprovar. O Modo Real continua ligado: falo direto, sem bajulação, e digo quando uma ideia está errada. " +
                             "E agora também uso a web: peça \"pesquise...\" ou cole um link que eu busco e leio a página para resumir. Na aba Web tem um navegador vivo (protótipo): eu leio a página e toco em botões por você, mas login e CAPTCHA travam — aí você assume o controle na hora. " +
                             "Sem chave, eu continuo funcionando para comandos e ações no celular."
                     )
@@ -396,19 +397,23 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
     /** Verified free models available for the automatic 429 fallback, in preference order. */
     private fun freeFallbackCandidates(excludeId: String): List<ResolvedModel> {
-        // Free fallback chain, best first: Nemotron via NVIDIA (generous
-        // limit), Nemotron via OpenRouter, Nemotron Ultra, Muse Ember,
-        // then Gemini Flash. Never a paid model.
+        // Free fallback chain, best first: Nemotron Ultra via NVIDIA
+        // (generous limit), Ultra via OpenRouter, Super VL via NVIDIA,
+        // Super VL via OpenRouter, Muse Ember, then Gemini Flash.
+        // Never a paid model.
         val out = mutableListOf<ResolvedModel>()
         fun add(id: String, key: String) {
             ModelCatalog.byId(id)?.takeIf { it.id != excludeId }?.let { model ->
                 providers[model.providerId]?.let { out.add(ResolvedModel(model, key, it)) }
             }
         }
-        if (settings.hasNvidiaKey) add("nvidia/nemotron-3.5-super-vl-120b-a12b", settings.nvidiaApiKey)
+        if (settings.hasNvidiaKey) {
+            add("nvidia/nemotron-3-ultra-550b-a55b", settings.nvidiaApiKey)
+            add("nvidia/nemotron-3.5-super-vl-120b-a12b", settings.nvidiaApiKey)
+        }
         if (settings.hasOpenRouterKey) {
-            add("nvidia/nemotron-3.5-super-vl:free", settings.openRouterApiKey)
             add("nvidia/nemotron-3-ultra-550b-a55b:free", settings.openRouterApiKey)
+            add("nvidia/nemotron-3.5-super-vl:free", settings.openRouterApiKey)
             add("meta/muse-ember-1.1:free", settings.openRouterApiKey)
         }
         if (settings.hasGeminiKey) add("gemini-3.8-flash", settings.geminiApiKey)
@@ -482,6 +487,18 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
+     * Full project context for code tasks: when the user asks to improve
+     * or create an app and a project was already generated on the phone,
+     * its complete files go to the model (Ultra has 1M tokens of context).
+     * Returns "" when there is no project or the request is not code.
+     */
+    private fun projectContextBlock(text: String): String {
+        val project = _state.value.generatedProject ?: return ""
+        if (!AiRouter.isCodeTask(text)) return ""
+        return ProjectContext.codeSystemBlock(ProjectContext.buildProjectContext(project))
+    }
+
+    /**
      * Tool-calling loop: the model may answer with ```tool blocks; each
      * one is executed with the phone's own actions and the results are
      * fed back to the model for a final answer in Portuguese. At most
@@ -493,7 +510,8 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         provider: AiProvider,
         skillSystem: SkillSystem
     ) {
-        val extraSystem = skillSystem.base + "\n\n" + skillSystem.tools
+        val extraSystem = skillSystem.base + "\n\n" + skillSystem.tools +
+            projectContextBlock(memory.messages.lastOrNull { it.role == "user" }?.text.orEmpty())
         // The model that actually answers (may be the free fallback after a 429).
         var answering = ResolvedModel(model, apiKey, provider)
         val (firstResolved, first) = chatWithFallback(
@@ -574,7 +592,8 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         userText: String,
         skillSystem: SkillSystem
     ): Boolean {
-        val planInstruction = "PLANO: responda SOMENTE com um plano numerado de no máximo 6 passos " +
+        val planInstruction = projectContextBlock(userText) + "\n\n" +
+            "PLANO: responda SOMENTE com um plano numerado de no máximo 6 passos " +
             "para cumprir o pedido do usuário. Cada passo é uma chamada de ferramenta no formato " +
             "```tool {\"name\": \"...\", \"args\": {...}}``` (uma por passo) ou uma frase curta. " +
             "Não escreva nada fora da lista numerada."
@@ -734,7 +753,11 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         val file = File(project.directory, issue.file)
         val content = runCatching { file.readText() }.getOrNull()
             ?: return "Não consegui ler o arquivo ${issue.file} para corrigir."
-        val prompt = "O arquivo ${issue.file} do projeto ${project.appName} tem este problema: ${issue.message}. " +
+        // BUG corrigido na v1.5.3: o prompt pedia o arquivo corrigido sem
+        // mandar o conteúdo dele — o modelo tinha que adivinhar o código.
+        // Agora o arquivo completo vai junto (o Ultra tem 1M de contexto).
+        val prompt = "O arquivo ${issue.file} do projeto ${project.appName} tem este problema: ${issue.message}.\n\n" +
+            "Conteúdo atual do arquivo:\n```\n$content\n```\n\n" +
             "Devolva o arquivo COMPLETO corrigido dentro de um bloco de código (```), sem escrever nada fora do bloco."
         val (_, fixCall) = chatWithFallback(
             ResolvedModel(model, apiKey, provider),
@@ -832,6 +855,13 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 clearOpenRouterKey -> settings.clearOpenRouterKey()
                 openRouterKey.isNotBlank() -> settings.openRouterApiKey = openRouterKey
             }
+            // BUG corrigido na v1.5.3: os parâmetros nvidiaKey/clearNvidiaKey
+            // eram recebidos mas nunca salvos — a chave digitada em Ajustes
+            // era descartada e o Nemotron via NVIDIA nunca ativava.
+            when {
+                clearNvidiaKey -> settings.clearNvidiaKey()
+                nvidiaKey.isNotBlank() -> settings.nvidiaApiKey = nvidiaKey
+            }
             settings.neonDatabaseUrl = neonUrl
             _state.update {
                 it.copy(
@@ -843,7 +873,8 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             }
             val keys = listOfNotNull(
                 "Gemini".takeIf { settings.hasGeminiKey },
-                "OpenRouter".takeIf { settings.hasOpenRouterKey }
+                "OpenRouter".takeIf { settings.hasOpenRouterKey },
+                "NVIDIA".takeIf { settings.hasNvidiaKey }
             )
             addSynapseMessage(
                 if (keys.isNotEmpty()) "Ajustes salvos. Chave(s) guardada(s) só neste celular: ${keys.joinToString(" e ")}."
