@@ -1,27 +1,87 @@
-# Synapse v1
+# Synapse v2.3
 
-Assistente pessoal para Android, com chat, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
 
-## O que tem na v1
+## O que mudou na v2.3 — uso da web e navegador vivo (protótipo)
 
-- **Conversa**: tela de chat em tema escuro. Com a chave do Gemini configurada em Ajustes, o chat responde com a IA (modelo `gemini-2.0-flash`). Sem a chave, o chat continua funcionando para comandos e ações no celular.
+- **Ferramentas web no mesmo ciclo de ferramentas da v2.1** (o modelo pede num bloco ```` ```tool ````, o app executa e devolve o resultado):
+  - `web_search` — busca na web sem chave e sem cadastro: usa o endpoint HTML do DuckDuckGo (`html.duckduckgo.com/html/`), com User-Agent de navegador. Devolve títulos, resumos e links. Se o DuckDuckGo bloquear ou a rede falhar, o erro vem em português e o app avisa — nunca inventa resultado.
+  - `fetch_page` — lê o texto de uma página (título + texto legível, cortado em ~8000 caracteres) para o modelo resumir ou responder sobre ela.
+  - `open_in_browser` — abre um link no navegador do celular (fora do Synapse).
+  - Pedidos com "pesquise", "compare", links ou "abre o site" passam a rotear para essas ferramentas, e a pesquisa em várias passadas (v2.1) usa a busca de verdade quando a pergunta é de web, citando as fontes.
+- **Navegador vivo (protótipo) — aba Navegador**: um WebView dentro do app, que a IA dirige por JavaScript e que o usuário pode assumir a qualquer momento. Ferramentas: `browse_open` (abrir URL), `browse_read` (ler título, texto visível e elementos clicáveis), `browse_tap` (tocar num botão/link pelo índice), `browse_type` (digitar num campo) e `browse_navigate` (ir para outra URL). Na tela há "Assumir controle" (a IA para de mexer na página) e "Devolver o controle à IA".
+- **Limites honestos do navegador vivo**: a IA só enxerga o que o JavaScript devolve (título, texto visível, elementos clicáveis) — ela não "vê" a página como uma pessoa. Login, CAPTCHA e sites com proteção anti-robô travam a IA; nesses casos o app avisa e pede para o usuário assumir o controle, em vez de fingir que conseguiu. Cada comando tem limite de 15 segundos. É um protótipo: funciona bem em páginas simples e de leitura, e pede ajuda do usuário no resto.
+- **Sem permissão nova**: só INTERNET (já existia desde a v1). Sem root, sem chave nova — a busca na web não precisa de chave.
+
+## O que mudou na v2.2 — 26 skills com ativação automática
+
+- **26 skills embutidas** (em `app/src/main/assets/skills/`): programação (TDD, depuração sistemática, verificação, revisão de código, design, código limpo, arquitetura), IA (criar skills, testar app), meta-skills (destilar conteúdo em skill, auto-aperfeiçoamento), estratégia (brainstorming, planos, estratégia Rumelt, descoberta e estratégia de produto, validação de ideia, Mom Test, pesquisa de mercado, análise de produto), pesquisa (fluxo e desenho de pesquisa) e conversa (diálogo equilibrado, grill-me, alinhamento pessoal).
+- **Ativação automática — sem botão por skill**: o roteador (`skills/SkillRouter.kt`) lê o pedido, pontua as skills por palavras-chave (português + inglês) e injeta no prompt do modelo no máximo 2 corpos de skill por resposta. Exemplos: "o app travou com um bug" ativa Depuração Sistemática; "revise este código" ativa Revisão de Código; "vale a pena construir essa ideia?" ativa Validação de Ideia. Cada resposta mostra as skills usadas ("Skills: Depuração Sistemática • Modo Real") ou "Skills: nenhuma específica".
+- **Modo Real**: o "honest-feedback" não é roteado — suas regras ficam sempre no prompt base enquanto o botão "Modo Real" estiver ligado (padrão: ligado). Direto, sem bajulação, dizendo quando uma ideia está errada e por quê, sempre em pt-BR.
+- **Aba Skills**: lista read-only das 26 skills com nome, categoria e descrição, mais a nota de que a ativação é automática.
+- **Ajustes**: só dois botões mestres — "Modo Real" (padrão ligado) e "Skills automáticas" (padrão ligado). Desligar "Skills automáticas" para de injetar corpos de skill; o Modo Real continua valendo se estiver ligado.
+- **Licenças**: skills adaptadas de projetos abertos no GitHub (MIT e Apache 2.0), com fonte anotada em cada arquivo. As skills Market Research e Product Analytics (borghei/Claude-Skills, MIT + Commons Clause) podem ser usadas dentro do Synapse, mas **não podem ser vendidas nem oferecidas como serviço pago**.
+
+## O que mudou na v2
+
+- **Várias IAs no mesmo chat**: além do Gemini direto, o Synapse agora fala com Claude, GPT, DeepSeek, Kimi, GLM e Grok através do OpenRouter — uma só chave do OpenRouter libera todos eles. Cada resposta mostra qual modelo respondeu (ex.: "— via Claude Fable 5.2").
+- **Modo Automático (padrão)**: o Synapse escolhe a melhor IA para cada pedido. Pedido de código ou de criar app vai para o melhor modelo de código que você tiver chave (Neon, ou Claude Fable 5.2 no OpenRouter); pergunta rápida vai para um modelo rápido e barato (Hydrogen ou DeepSeek grátis); o resto vai para o Neon ou o Claude Sonnet.
+- **Escolha manual**: na tela de conversa há botões para fixar um modelo — Automático, Neon, Claude Fable, GPT Sol, DeepSeek (Grátis) ou Rápido.
+- **Modelos grátis marcados**: na lista, os modelos gratuitos aparecem como "Grátis" e os pagos como "Pago (créditos OpenRouter)".
+
+## Modelos (catálogo em `ai/ModelCatalog.kt`)
+
+| Modelo | Provedor | Custo | Melhor para |
+|---|---|---|---|
+| Gemini 4 Neon | Gemini direto | Pago (cota grátis no AI Studio) | Código |
+| Gemini 4 Hydrogen | Gemini direto | Grátis | Perguntas rápidas |
+| Gemini 3.8 Flash | Gemini direto | Grátis | Conversa geral |
+| Claude Fable 5.2 | OpenRouter | Pago | Código (projetos grandes) |
+| Claude Opus 5.5 | OpenRouter | Pago | Código (trabalho longo) |
+| Claude Sonnet 5.5 | OpenRouter | Pago | Conversa geral |
+| GPT-6.2 Astra | OpenRouter | Pago | Código (tarefas difíceis) |
+| GPT-6.2 Sol | OpenRouter | Pago | Código (bom e barato) |
+| DeepSeek | OpenRouter | **Grátis** | Código |
+| Kimi K3.1 | OpenRouter | Pago | Código |
+| GLM-5.4 | OpenRouter | Pago | Código |
+| Grok 4.7 | OpenRouter | Pago | Conversa geral |
+| Gemini 4 Neon (via OpenRouter) | OpenRouter | Pago | Código (sem chave do Gemini) |
+
+Se um modelo mudar de nome no provedor, basta trocar o `id` dele no `ModelCatalog.kt`.
+
+## Chaves da IA
+
+As chaves são digitadas dentro do app, em Ajustes, e ficam guardadas só no celular, em armazenamento criptografado. Elas nunca ficam no código nem em nenhum arquivo do repositório, e só são enviadas do celular para a API de cada provedor.
+
+- **Chave do Gemini** — grátis no Google AI Studio (aistudio.google.com). Libera Neon, Hydrogen e Flash direto.
+- **Chave do OpenRouter** — conta grátis em openrouter.ai (a chave começa com `sk-or-…`). Uma só chave libera Claude, GPT, DeepSeek e os demais. Os modelos grátis, como o DeepSeek, funcionam sem cartão; os pagos precisam de créditos na conta.
+
+Sem nenhuma chave, o chat explica o que falta e continua funcionando para comandos e ações no celular. Se um provedor der erro (chave inválida, sem créditos, limite atingido, sem internet), o app mostra o problema em português e sugere o que fazer, em vez de travar.
+
+## O que continua igual à v1
+
 - **Prioridade — abrir apps e executar ações**: aba **Apps** com a lista de apps instalados para abrir com um toque, ou peça no chat, por exemplo: "abre o WhatsApp" ou "abre o WhatsApp e depois liga para a Maria".
 - **Ações secundárias**: alarme ("alarme às 7:30"), lembrete ("lembre-me de beber água em 10 minutos") e ligação ("ligar para 11999998888"). A ligação sempre pede confirmação dentro do app antes de discar; se a permissão de ligação não for concedida, o app abre o discador com o número preenchido.
 - **Memória**: conversas e fatos guardados só no celular (arquivo local). Em Ajustes há um campo opcional para a URL do Neon, vazio por padrão, para uma futura sincronização — nada é enviado sem você configurar.
 - **Criar app**: aba para descrever um app e gerar um projeto Android inicial no celular, com os passos para enviar ao GitHub e compilar na nuvem. O celular não compila apps sozinho.
 
-## Chave da IA
-
-A chave do Gemini é digitada dentro do app, em Ajustes, e fica guardada só no celular, em armazenamento criptografado. Ela nunca fica no código nem em nenhum arquivo do repositório, e só é enviada do celular para a API do Gemini.
-
 ## Permissões
 
 Somente INTERNET, CALL_PHONE, SET_ALARM, POST_NOTIFICATIONS e SCHEDULE_EXACT_ALARM. Sem root. O Synapse executa ações com as permissões que você conceder e não controla o celular inteiro.
+
+## O que mudou na v2.1 — mecanismos de agente (padrões conhecidos, sem copiar código de outros apps)
+
+A inteligência dos modelos fica no servidor deles, não no APK — então a v2.1 traz os **mecanismos** que fazem os agentes fortes (Claude Code, Codex, Gemini CLI), implementados do zero sobre o Synapse:
+
+- **Chamada de ferramentas (tool calling)**: o modelo pode pedir ferramentas do Synapse num bloco ```` ```tool {"name": "...", "args": {...}}` ````. Ferramentas: `open_app`, `list_apps`, `set_alarm`, `set_reminder`, `save_fact`, `recall_facts`, `create_app_draft`. O app executa cada uma com as ações que já existiam, mostra "✓ ..." no chat e devolve os resultados ao modelo para a resposta final. No máximo 2 rodadas de ferramentas por mensagem. Não existe ferramenta de ligação: ligar continua pedindo confirmação dentro do app.
+- **Plano → agir → observar**: pedidos com vários passos ("crie um app", "crie um jogo", "passo a passo", "...e depois...") fazem o modelo escrever um plano numerado de no máximo 6 passos; o Synapse executa passo a passo, mostra "Passo 2/4: ..." no chat, tenta de novo uma vez o passo que falhar (com uma versão mais simples) e pede ao modelo um resumo do que foi feito. Perguntas simples não disparam o plano.
+- **Autoverificação do código gerado**: depois de gerar um rascunho de app, o Synapse confere se todos os arquivos existem, se o Kotlin está com chaves equilibradas e se o XML está com tags equilibradas. Se algo falhar e houver chave configurada, ele pede ao modelo o arquivo corrigido **uma vez** e confere de novo, avisando o resultado em português.
+- **Pesquisa em várias passadas**: perguntas com "pesquise", "compare", "explique em detalhes" ou "qual é melhor" rodam em até 3 chamadas seguidas — dividir em sub-perguntas, responder cada uma e juntar tudo numa resposta final — com "Pesquisando (passo X/3)…" na tela. Só usa os modelos de chat, sem busca na web.
 
 ## Compilar na nuvem
 
 Toda vez que algo é enviado para a branch `main`, o GitHub Actions compila o APK de depuração e o disponibiliza em Actions → Artifacts (`synapse-debug-apk`).
 
-- App: **Synapse 1.0.0** (versionCode 1)
+- App: **Synapse 1.4.0** (versionCode 5)
 - Pacote: `com.meuapp`
 - minSdk 24, compileSdk 34, targetSdk 34
