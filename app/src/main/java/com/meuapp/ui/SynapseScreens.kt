@@ -3,23 +3,46 @@ package com.meuapp.ui
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -33,7 +56,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -42,35 +68,76 @@ import com.meuapp.Tab
 import com.meuapp.actions.AppLauncher
 import com.meuapp.actions.InstalledApp
 import com.meuapp.ai.ModelCatalog
+import com.meuapp.data.ChatMessage
 
+/**
+ * Estrutura v1.5 ("Central de Comando").
+ *
+ * - Primeira tela é o Início: status (chaves, Modo Real, skills) e ações
+ *   rápidas. Depois, 5 destinos na barra inferior, sempre com ícone e
+ *   nome curto: Início, Chat, Apps, Criar, Web.
+ * - Ajustes saíram da barra inferior: abre pela engrenagem no topo.
+ * - Skills não é mais uma aba: a lista completa fica dentro de Ajustes.
+ * - Visual sóbrio: sem gradiente, sem brilho, sem emoji decorativo.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SynapseApp(viewModel: SynapseViewModel) {
     val state by viewModel.state.collectAsState()
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Synapse  •  v1.4") })
+            TopAppBar(
+                title = { Text("Synapse • v1.5") },
+                actions = {
+                    if (state.tab != Tab.SETTINGS) {
+                        IconButton(onClick = { viewModel.setTab(Tab.SETTINGS) }) {
+                            Icon(Icons.Filled.Settings, contentDescription = "Ajustes")
+                        }
+                    }
+                }
+            )
         },
         bottomBar = {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                TabButton("Conversa", state.tab == Tab.CHAT, Modifier.weight(1f)) { viewModel.setTab(Tab.CHAT) }
-                TabButton("Apps", state.tab == Tab.APPS, Modifier.weight(1f)) { viewModel.setTab(Tab.APPS) }
-                TabButton("Criar", state.tab == Tab.CREATE, Modifier.weight(1f)) { viewModel.setTab(Tab.CREATE) }
-                TabButton("Skills", state.tab == Tab.SKILLS, Modifier.weight(1f)) { viewModel.setTab(Tab.SKILLS) }
-                TabButton("Navegador", state.tab == Tab.BROWSER, Modifier.weight(1f)) { viewModel.setTab(Tab.BROWSER) }
-                TabButton("Ajustes", state.tab == Tab.SETTINGS, Modifier.weight(1f)) { viewModel.setTab(Tab.SETTINGS) }
+            NavigationBar {
+                NavigationBarItem(
+                    selected = state.tab == Tab.HOME,
+                    onClick = { viewModel.setTab(Tab.HOME) },
+                    icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                    label = { Text("Início") }
+                )
+                NavigationBarItem(
+                    selected = state.tab == Tab.CHAT,
+                    onClick = { viewModel.setTab(Tab.CHAT) },
+                    icon = { Icon(Icons.Filled.ChatBubble, contentDescription = null) },
+                    label = { Text("Chat") }
+                )
+                NavigationBarItem(
+                    selected = state.tab == Tab.APPS,
+                    onClick = { viewModel.setTab(Tab.APPS) },
+                    icon = { Icon(Icons.Filled.Apps, contentDescription = null) },
+                    label = { Text("Apps") }
+                )
+                NavigationBarItem(
+                    selected = state.tab == Tab.CREATE,
+                    onClick = { viewModel.setTab(Tab.CREATE) },
+                    icon = { Icon(Icons.Filled.Build, contentDescription = null) },
+                    label = { Text("Criar") }
+                )
+                NavigationBarItem(
+                    selected = state.tab == Tab.BROWSER,
+                    onClick = { viewModel.setTab(Tab.BROWSER) },
+                    icon = { Icon(Icons.Filled.Public, contentDescription = null) },
+                    label = { Text("Web") }
+                )
             }
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             when (state.tab) {
+                Tab.HOME -> HomeScreen(viewModel)
                 Tab.CHAT -> ChatScreen(viewModel)
                 Tab.APPS -> AppsScreen(viewModel)
                 Tab.CREATE -> CreateScreen(viewModel)
-                Tab.SKILLS -> SkillsScreen(viewModel)
                 Tab.BROWSER -> LiveBrowserScreen(viewModel)
                 Tab.SETTINGS -> SettingsScreen(viewModel)
             }
@@ -92,14 +159,284 @@ fun SynapseApp(viewModel: SynapseViewModel) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Início
+// ---------------------------------------------------------------------------
+
 @Composable
-private fun TabButton(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    if (selected) {
-        Button(onClick = onClick, modifier = modifier) { Text(label) }
-    } else {
-        OutlinedButton(onClick = onClick, modifier = modifier) { Text(label) }
+private fun HomeScreen(viewModel: SynapseViewModel) {
+    val state by viewModel.state.collectAsState()
+    var showAlarmDialog by remember { mutableStateOf(false) }
+    var showReminderDialog by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Status", style = MaterialTheme.typography.titleMedium)
+                StatusRow("IA Gemini", if (state.hasGeminiKey) "chave configurada" else "sem chave", state.hasGeminiKey)
+                StatusRow("IA OpenRouter", if (state.hasOpenRouterKey) "chave configurada" else "sem chave", state.hasOpenRouterKey)
+                StatusRow("Modo Real", if (state.realMode) "ligado" else "desligado", state.realMode)
+                StatusRow(
+                    "Skills automáticas",
+                    if (state.autoSkills) "${state.skills.size} skills ativas" else "desligadas",
+                    state.autoSkills
+                )
+            }
+        }
+
+        if (!state.hasGeminiKey && !state.hasOpenRouterKey) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Sem chave de IA", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Sem chave, o chat responde comandos e ações no celular. " +
+                            "Com uma chave, você conversa com a IA: Gemini (grátis, no Google AI Studio) " +
+                            "ou OpenRouter (uma só chave libera Claude, GPT, DeepSeek e mais).",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Button(onClick = { viewModel.setTab(Tab.SETTINGS) }) {
+                        Text("Configurar em Ajustes")
+                    }
+                }
+            }
+        }
+
+        Text("Ações rápidas", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            QuickActionCard(
+                "Abrir app", Icons.Filled.Apps, Modifier.weight(1f)
+            ) { viewModel.setTab(Tab.APPS) }
+            QuickActionCard(
+                "Alarme", Icons.Filled.Alarm, Modifier.weight(1f)
+            ) { showAlarmDialog = true }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            QuickActionCard(
+                "Lembrete", Icons.Filled.Notifications, Modifier.weight(1f)
+            ) { showReminderDialog = true }
+            QuickActionCard(
+                "Web", Icons.Filled.Public, Modifier.weight(1f)
+            ) { viewModel.setTab(Tab.BROWSER) }
+        }
+
+        Text("Atividade recente", style = MaterialTheme.typography.titleMedium)
+        val recent = state.messages.takeLast(3).reversed()
+        if (recent.isEmpty()) {
+            Text(
+                "Nada ainda — peça algo no Chat.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            for (message in recent) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        if (message.role == "user") "Você" else "Synapse",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        message.text.take(160),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+        TextButton(onClick = { viewModel.setTab(Tab.CHAT) }) { Text("Abrir conversa") }
+    }
+
+    if (showAlarmDialog) {
+        AlarmDialog(
+            onDismiss = { showAlarmDialog = false },
+            onConfirm = { hour, minute, label ->
+                viewModel.createAlarm(hour, minute, label)
+                showAlarmDialog = false
+            }
+        )
+    }
+    if (showReminderDialog) {
+        ReminderDialog(
+            onDismiss = { showReminderDialog = false },
+            onConfirm = { text, minutes ->
+                viewModel.createReminder(text, minutes)
+                showReminderDialog = false
+            }
+        )
     }
 }
+
+@Composable
+private fun StatusRow(label: String, value: String, ok: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.size(8.dp).clip(CircleShape)
+                    .background(
+                        if (ok) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+            )
+            Spacer(modifier = Modifier.size(8.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickActionCard(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.height(88.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.Start
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(label, style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+@Composable
+private fun AlarmDialog(onDismiss: () -> Unit, onConfirm: (Int, Int, String) -> Unit) {
+    var hour by remember { mutableStateOf("7") }
+    var minute by remember { mutableStateOf("30") }
+    var label by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Novo alarme") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextField(
+                        value = hour,
+                        onValueChange = { hour = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Hora") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextField(
+                        value = minute,
+                        onValueChange = { minute = it.filter(Char::isDigit).take(2) },
+                        label = { Text("Minuto") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                TextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    placeholder = { Text("Nome do alarme (opcional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (error.isNotBlank()) {
+                    Text(error, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val h = hour.toIntOrNull()
+                val m = minute.toIntOrNull()
+                if (h == null || h !in 0..23 || m == null || m !in 0..59) {
+                    error = "Hora inválida. Use hora de 0 a 23 e minuto de 0 a 59."
+                    return@TextButton
+                }
+                onConfirm(h, m, label.trim())
+            }) { Text("Criar alarme") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
+}
+
+@Composable
+private fun ReminderDialog(onDismiss: () -> Unit, onConfirm: (String, Int) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var minutes by remember { mutableStateOf("10") }
+    var error by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Novo lembrete") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    placeholder = { Text("Do que você quer lembrar?") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TextField(
+                    value = minutes,
+                    onValueChange = { minutes = it.filter(Char::isDigit).take(4) },
+                    label = { Text("Daqui a quantos minutos") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (error.isNotBlank()) {
+                    Text(error, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val delay = minutes.toIntOrNull()
+                if (text.isBlank()) {
+                    error = "Escreva do que você quer lembrar."
+                    return@TextButton
+                }
+                if (delay == null || delay <= 0) {
+                    error = "Informe os minutos (maior que zero)."
+                    return@TextButton
+                }
+                onConfirm(text.trim(), delay)
+            }) { Text("Criar lembrete") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Chat
+// ---------------------------------------------------------------------------
 
 @Composable
 private fun ChatScreen(viewModel: SynapseViewModel) {
@@ -123,23 +460,11 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        Text(
-            "Prioridade: abrir apps e executar ações. Toque em \"Abrir app\" para escolher um app instalado, " +
-                "ou me peça no chat, por exemplo: \"abre o WhatsApp e depois liga para a Maria\"."
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { viewModel.setTab(Tab.APPS) }) { Text("Abrir app") }
-            OutlinedButton(onClick = { input = "alarme às " }) { Text("Alarme") }
-            OutlinedButton(onClick = { input = "lembre-me de  em 10 minutos" }) { Text("Lembrete") }
-            OutlinedButton(onClick = { input = "ligar para " }) { Text("Ligar") }
-            OutlinedButton(onClick = { viewModel.setTab(Tab.BROWSER) }) { Text("Navegador") }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        // Model picker: Automático (router) or one specific model.
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 1. Seletor de modelo, compacto, logo abaixo do topo.
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             for ((modelId, label) in ModelCatalog.pickerChips) {
@@ -151,31 +476,62 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                 }
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        // 2. Aviso de "sem chave" — pode ser dispensado, não é rodapé fixo.
+        if (!state.hasGeminiKey && !state.hasOpenRouterKey && !state.keyBannerDismissed) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Sem chave de IA: o chat responde comandos e ações no celular. " +
+                        "Configure uma chave em Ajustes para conversar com a IA.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { viewModel.dismissKeyBanner() }) { Text("OK") }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+        // 3. Mensagens no meio.
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(vertical = 4.dp)
         ) {
             items(state.messages) { message ->
-                val prefix = if (message.role == "user") "Você: " else "Synapse: "
-                Column {
-                    Text(prefix + message.text)
-                    if (message.role == "synapse" && message.model.isNotBlank()) {
-                        Text("— via ${message.model}")
-                        Text(
-                            if (message.skills.isNotBlank()) "Skills: ${message.skills}"
-                            else "Skills: nenhuma específica"
-                        )
-                    }
-                }
+                MessageBubble(message)
             }
             if (state.isSending) {
-                item { Text("Synapse: pensando…") }
+                item {
+                    Text(
+                        "Synapse: pensando…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 4. Ações rápidas logo acima do campo de texto.
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedButton(onClick = { viewModel.setTab(Tab.APPS) }) { Text("Abrir app") }
+            OutlinedButton(onClick = { input = "alarme às " }) { Text("Alarme") }
+            OutlinedButton(onClick = { input = "lembre-me de  em 10 minutos" }) { Text("Lembrete") }
+            OutlinedButton(onClick = { input = "ligar para " }) { Text("Ligar") }
+            OutlinedButton(onClick = { viewModel.setTab(Tab.BROWSER) }) { Text("Web") }
+        }
+        // 5. Campo de texto fixo embaixo.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             TextField(
                 value = input,
                 onValueChange = { input = it },
@@ -190,12 +546,55 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                 enabled = !state.isSending
             ) { Text("Enviar") }
         }
-        if (!state.hasGeminiKey && !state.hasOpenRouterKey) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text("Sem chave da IA: o chat responde comandos e ações no celular. Coloque uma chave em Ajustes para conversar com a IA.")
+    }
+}
+
+@Composable
+private fun MessageBubble(message: ChatMessage) {
+    val isUser = message.role == "user"
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
+    ) {
+        if (!isUser) {
+            Text(
+                "Synapse",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Box(
+            modifier = Modifier.fillMaxWidth(0.88f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    if (isUser) MaterialTheme.colorScheme.surfaceVariant
+                    else MaterialTheme.colorScheme.surface
+                )
+                .padding(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                if (!isUser && message.model.isNotBlank()) {
+                    Text(
+                        "— via ${message.model}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        if (message.skills.isNotBlank()) "Skills: ${message.skills}"
+                        else "Skills: nenhuma específica",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Apps
+// ---------------------------------------------------------------------------
 
 @Composable
 private fun AppsScreen(viewModel: SynapseViewModel) {
@@ -207,20 +606,26 @@ private fun AppsScreen(viewModel: SynapseViewModel) {
             AppLauncher.normalize(app.packageName).contains(AppLauncher.normalize(query))
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        Text("Apps instalados — toque em Abrir para executar. O Synapse só abre o app, como se você tivesse tocado no ícone dele.")
-        Spacer(modifier = Modifier.height(8.dp))
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Text("Apps instalados", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Toque em Abrir para executar. O Synapse só abre o app, como se você tivesse tocado no ícone dele.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(12.dp))
         TextField(
             value = openName,
             onValueChange = { openName = it },
             placeholder = { Text("Nome do app para abrir") },
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(modifier = Modifier.height(6.dp))
-        Button(onClick = { viewModel.openAppByName(openName) }, enabled = openName.isNotBlank()) {
-            Text("Abrir app por nome")
-        }
         Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = { viewModel.openAppByName(openName) },
+            enabled = openName.isNotBlank()
+        ) { Text("Abrir app por nome") }
+        Spacer(modifier = Modifier.height(12.dp))
         TextField(
             value = query,
             onValueChange = { query = it },
@@ -228,11 +633,12 @@ private fun AppsScreen(viewModel: SynapseViewModel) {
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(filtered) { app: InstalledApp ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(app.label, modifier = Modifier.weight(1f))
                     OutlinedButton(onClick = { viewModel.openAppPackage(app.packageName, app.label) }) {
@@ -244,6 +650,10 @@ private fun AppsScreen(viewModel: SynapseViewModel) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Criar app
+// ---------------------------------------------------------------------------
+
 @Composable
 private fun CreateScreen(viewModel: SynapseViewModel) {
     val state by viewModel.state.collectAsState()
@@ -251,77 +661,87 @@ private fun CreateScreen(viewModel: SynapseViewModel) {
     var packageName by remember { mutableStateOf("com.meuapp.novo") }
     var description by remember { mutableStateOf("") }
 
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        Text("Criar app: descreva o app e o Synapse gera um projeto Android inicial no celular.")
-        Spacer(modifier = Modifier.height(8.dp))
-        TextField(value = appName, onValueChange = { appName = it }, placeholder = { Text("Nome do app") }, modifier = Modifier.fillMaxWidth())
-        Spacer(modifier = Modifier.height(6.dp))
-        TextField(value = packageName, onValueChange = { packageName = it }, placeholder = { Text("Pacote (ex.: com.meuapp.novo)") }, modifier = Modifier.fillMaxWidth())
-        Spacer(modifier = Modifier.height(6.dp))
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp)
+            .verticalScroll(rememberScrollState())
+    ) {
+        Text("Criar app", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Descreva o app e o Synapse gera um projeto Android inicial no celular. " +
+                "O celular não compila sozinho: depois você envia os arquivos ao GitHub e o APK é gerado na nuvem.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(12.dp))
         TextField(
             value = description,
             onValueChange = { description = it },
-            placeholder = { Text("Descrição do app") },
+            placeholder = { Text("Descreva o app que você quer…") },
+            minLines = 4,
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
-        Button(
-            onClick = { viewModel.generateApp(appName, packageName, description) },
-            enabled = appName.isNotBlank() && packageName.isNotBlank() && !state.isGenerating
-        ) { Text(if (state.isGenerating) "Gerando…" else "Gerar projeto") }
-        state.generatedProject?.let { project ->
-            Spacer(modifier = Modifier.height(12.dp))
-            Text("Projeto gerado em: ${project.directory.absolutePath}")
-            Text("Arquivos: ${project.files.size}")
-            LazyColumn(modifier = Modifier.weight(1f)) {
-                items(project.files) { file -> Text("• $file") }
-            }
-            Text(
-                "Para compilar e instalar:\n" +
-                    "1. Crie um repositório no GitHub.\n" +
-                    "2. Envie todos os arquivos gerados para a branch main.\n" +
-                    "3. O GitHub Actions compila o APK na nuvem (o celular não compila sozinho).\n" +
-                    "4. Baixe o APK em Actions → Artifacts e instale no celular."
-            )
-        }
-    }
-}
-
-@Composable
-private fun SkillsScreen(viewModel: SynapseViewModel) {
-    val state by viewModel.state.collectAsState()
-
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        Text("Skills (${state.skills.size}) — ativação automática")
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            "O Synapse escolhe sozinho as skills certas para cada pedido, pelo que você escreveu — " +
-                "no máximo 2 por resposta. Não há nada para ligar ou desligar por skill: " +
-                "quando o assunto é bug, entra a depuração; quando é revisar código, entra a revisão; " +
-                "quando é uma ideia, entra a validação. O Modo Real (falar direto, sem bajulação) " +
-                "fica sempre ligado por padrão e se controla em Ajustes."
+        TextField(
+            value = appName,
+            onValueChange = { appName = it },
+            placeholder = { Text("Nome do app (ex.: Minha Lista)") },
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(state.skills) { skill ->
-                Column {
-                    Text("${skill.name} — ${skill.category}")
-                    Text(skill.description)
+        TextField(
+            value = packageName,
+            onValueChange = { packageName = it },
+            placeholder = { Text("Pacote (ex.: com.meuapp.novo)") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Button(
+            onClick = { viewModel.generateApp(appName, packageName, description) },
+            enabled = appName.isNotBlank() && packageName.isNotBlank() && !state.isGenerating,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (state.isGenerating) "Gerando…" else "Gerar projeto") }
+        if (state.isGenerating) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                "Gerando o projeto no celular… não feche o app.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        state.generatedProject?.let { project ->
+            Spacer(modifier = Modifier.height(16.dp))
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Projeto gerado", style = MaterialTheme.typography.titleMedium)
+                    Text("Pasta: ${project.directory.absolutePath}")
+                    Text("Arquivos: ${project.files.size}")
+                    for (file in project.files) {
+                        Text("• $file", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text(
+                        "Para compilar e instalar:\n" +
+                            "1. Crie um repositório no GitHub.\n" +
+                            "2. Envie todos os arquivos gerados para a branch main.\n" +
+                            "3. O GitHub Actions compila o APK na nuvem.\n" +
+                            "4. Baixe o APK em Actions → Artifacts e instale no celular.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            "Licenças: as skills são adaptações de projetos abertos no GitHub (MIT e Apache 2.0), " +
-                "com a fonte anotada em cada arquivo. As skills Market Research e Product Analytics " +
-                "(borghei/Claude-Skills, MIT + Commons Clause) podem ser usadas dentro do Synapse, " +
-                "mas não podem ser vendidas nem oferecidas como serviço pago."
-        )
     }
 }
+
+// ---------------------------------------------------------------------------
+// Ajustes (inclui a lista de Skills, que não é mais uma aba)
+// ---------------------------------------------------------------------------
 
 @Composable
 private fun SettingsScreen(viewModel: SynapseViewModel) {
@@ -334,11 +754,21 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
     var clearOpenRouterKey by remember { mutableStateOf(false) }
     var neonText by remember(state.neonUrl) { mutableStateOf(state.neonUrl) }
 
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        Text("Ajustes")
-        Spacer(modifier = Modifier.height(8.dp))
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp)
+            .verticalScroll(rememberScrollState())
+    ) {
+        Text("Ajustes", style = MaterialTheme.typography.titleMedium)
+        Spacer(modifier = Modifier.height(12.dp))
+        Text("Chaves de IA", style = MaterialTheme.typography.titleSmall)
+        Spacer(modifier = Modifier.height(6.dp))
         Text("Chave do Gemini: " + if (state.hasGeminiKey) "configurada" else "não configurada")
-        Text("Libera o Gemini 4 Neon (melhor para código) e o Hydrogen (rápido). Pegue uma grátis em Google AI Studio (aistudio.google.com).")
+        Text(
+            "Libera o Gemini 4 Neon (melhor para código) e o Hydrogen (rápido). Pegue uma grátis em Google AI Studio (aistudio.google.com).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(6.dp))
         TextField(
             value = keyText,
             onValueChange = { keyText = it },
@@ -346,17 +776,22 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
             visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth()
         )
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = showKey, onCheckedChange = { showKey = it })
             Text("Mostrar chave")
         }
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = clearKey, onCheckedChange = { clearKey = it })
             Text("Apagar a chave salva")
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         Text("Chave do OpenRouter: " + if (state.hasOpenRouterKey) "configurada" else "não configurada")
-        Text("Uma só chave libera Claude, GPT, DeepSeek, Kimi, GLM e Grok. Modelos marcados como \"Grátis\" funcionam numa conta grátis, sem cartão; os pagos usam créditos da conta. Crie a conta em openrouter.ai.")
+        Text(
+            "Uma só chave libera Claude, GPT, DeepSeek, Kimi, GLM e Grok. Modelos marcados como \"Grátis\" funcionam numa conta grátis, sem cartão; os pagos usam créditos da conta. Crie a conta em openrouter.ai.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(6.dp))
         TextField(
             value = openRouterText,
             onValueChange = { openRouterText = it },
@@ -364,15 +799,15 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
             visualTransformation = if (showOpenRouterKey) VisualTransformation.None else PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth()
         )
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = showOpenRouterKey, onCheckedChange = { showOpenRouterKey = it })
             Text("Mostrar chave")
         }
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = clearOpenRouterKey, onCheckedChange = { clearOpenRouterKey = it })
             Text("Apagar a chave salva")
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         Text("URL do Neon (opcional, para memória na nuvem no futuro — pode deixar vazio):")
         TextField(
             value = neonText,
@@ -389,33 +824,80 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
             clearOpenRouterKey = false
         }) { Text("Salvar ajustes") }
         Spacer(modifier = Modifier.height(8.dp))
-        Text("As chaves ficam guardadas só neste celular, em armazenamento criptografado, e só são enviadas do celular para a API de cada provedor. Elas nunca vão para o código nem para nenhum repositório.")
-        Spacer(modifier = Modifier.height(12.dp))
-        Text("Modo Real e Skills automáticas")
-        Row {
+        Text(
+            "As chaves ficam guardadas só neste celular, em armazenamento criptografado, e só são enviadas do celular para a API de cada provedor. Elas nunca vão para o código nem para nenhum repositório.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text("Modo Real e Skills automáticas", style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = state.realMode, onCheckedChange = { viewModel.setRealMode(it) })
             Text("Modo Real: respondo direto, sem bajulação, e digo quando uma ideia está errada. Ligado por padrão.")
         }
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = state.autoSkills, onCheckedChange = { viewModel.setAutoSkills(it) })
             Text("Skills automáticas: o Synapse escolhe sozinho as skills certas para cada pedido (no máximo 2 por resposta). Ligado por padrão.")
         }
-        Text("Não há botão para ligar ou desligar cada skill: a ativação é automática. A lista completa está na aba Skills.")
-        Spacer(modifier = Modifier.height(12.dp))
-        Text("Memória (fatos guardados no celular):")
-        LazyColumn(modifier = Modifier.weight(1f)) {
-            items(state.facts) { fact ->
+        Spacer(modifier = Modifier.height(16.dp))
+        Text("Skills (${state.skills.size}) — ativação automática", style = MaterialTheme.typography.titleSmall)
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            "O Synapse escolhe sozinho as skills certas para cada pedido, pelo que você escreveu — " +
+                "no máximo 2 por resposta. Não há nada para ligar ou desligar por skill: " +
+                "quando o assunto é bug, entra a depuração; quando é revisar código, entra a revisão; " +
+                "quando é uma ideia, entra a validação. O Modo Real (falar direto, sem bajulação) " +
+                "fica sempre ligado por padrão e se controla aqui em Ajustes.",
+            style = MaterialTheme.typography.bodyMedium
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        for (skill in state.skills) {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                Text("${skill.name} — ${skill.category}", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    skill.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            "Licenças: as skills são adaptações de projetos abertos no GitHub (MIT e Apache 2.0), " +
+                "com a fonte anotada em cada arquivo. As skills Market Research e Product Analytics " +
+                "(borghei/Claude-Skills, MIT + Commons Clause) podem ser usadas dentro do Synapse, " +
+                "mas não podem ser vendidas nem oferecidas como serviço pago.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text("Memória (fatos guardados no celular)", style = MaterialTheme.typography.titleSmall)
+        Spacer(modifier = Modifier.height(6.dp))
+        if (state.facts.isEmpty()) {
+            Text(
+                "Nenhum fato guardado.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            for (fact in state.facts) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(fact, modifier = Modifier.weight(1f))
                     TextButton(onClick = { viewModel.removeFact(fact) }) { Text("Excluir") }
                 }
             }
         }
-        OutlinedButton(onClick = { viewModel.clearMemory() }) { Text("Apagar toda a memória") }
         Spacer(modifier = Modifier.height(8.dp))
-        Text("O Synapse executa ações com as permissões que você conceder, sem root. Algumas ações abrem a tela do sistema para você confirmar. Ele não controla o celular inteiro.")
+        OutlinedButton(onClick = { viewModel.clearMemory() }) { Text("Apagar toda a memória") }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            "O Synapse executa ações com as permissões que você conceder, sem root. Algumas ações abrem a tela do sistema para você confirmar. Ele não controla o celular inteiro.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
