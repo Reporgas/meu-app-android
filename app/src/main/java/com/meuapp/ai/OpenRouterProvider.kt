@@ -47,7 +47,7 @@ class OpenRouterProvider : AiProvider {
             }
             val apiMessages = JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", systemText))
-                messages.takeLast(10).forEach { msg ->
+                ProjectContext.selectHistory(model, messages).forEach { msg ->
                     val role = if (msg.role == "user") "user" else "assistant"
                     put(JSONObject().put("role", role).put("content", msg.text))
                 }
@@ -56,6 +56,9 @@ class OpenRouterProvider : AiProvider {
                 put("model", model.id)
                 put("messages", apiMessages)
                 put("temperature", 0.7)
+                // Ultra is slow (~29 tok/s) and writes long code: give it
+                // room for a complete file and time to finish it.
+                if (ProjectContext.isUltra(model)) put("max_tokens", 32768)
             }
             val connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -64,7 +67,7 @@ class OpenRouterProvider : AiProvider {
                 setRequestProperty("HTTP-Referer", "https://github.com/Reporgas/meu-app-android")
                 setRequestProperty("X-Title", "Synapse")
                 connectTimeout = 30_000
-                readTimeout = 60_000
+                readTimeout = if (ProjectContext.isUltra(model)) 120_000 else 60_000
                 doOutput = true
             }
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
@@ -101,12 +104,12 @@ class OpenRouterProvider : AiProvider {
         val suffix = if (detail.isNotBlank()) " Detalhe: $detail" else ""
         return when (code) {
             401 -> "Chave do OpenRouter inválida. Confira a chave em Ajustes (ela começa com \"sk-or-\")."
-            402 -> "Sem créditos no OpenRouter para este modelo pago. Coloque créditos em openrouter.ai ou use o Nemotron 3.5 Super VL (grátis)."
+            402 -> "Sem créditos no OpenRouter para este modelo pago. Coloque créditos em openrouter.ai ou use o Nemotron 3 Ultra (grátis)."
             404 -> "Modelo não encontrado no OpenRouter. Ele pode ter mudado de nome — tente outro modelo.$suffix"
             429 -> if (model.tier == ModelTier.FREE) {
                 "Limite de uso atingido (código 429): muitas requisições em pouco tempo — espere um pouco e tente de novo.$suffix"
             } else {
-                "Sem cota para esse modelo (código 429): ele é pago e sua conta não tem créditos para ele — o modelo gratuito é o Nemotron 3.5 Super VL.$suffix"
+                "Sem cota para esse modelo (código 429): ele é pago e sua conta não tem créditos para ele — o modelo gratuito é o Nemotron 3 Ultra.$suffix"
             }
             in 500..599 -> "O OpenRouter está com problema no momento (código $code). Tente de novo em alguns minutos."
             else -> "O OpenRouter respondeu com o código $code.$suffix"

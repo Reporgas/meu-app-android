@@ -51,7 +51,7 @@ class NvidiaProvider : AiProvider {
             }
             val apiMessages = JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", systemText))
-                messages.takeLast(10).forEach { msg ->
+                ProjectContext.selectHistory(model, messages).forEach { msg ->
                     val role = if (msg.role == "user") "user" else "assistant"
                     put(JSONObject().put("role", role).put("content", msg.text))
                 }
@@ -60,13 +60,16 @@ class NvidiaProvider : AiProvider {
                 put("model", model.id)
                 put("messages", apiMessages)
                 put("temperature", 0.7)
+                // Ultra is slow (~29 tok/s) and writes long code: give it
+                // room for a complete file and time to finish it.
+                if (ProjectContext.isUltra(model)) put("max_tokens", 32768)
             }
             val connection = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Authorization", "Bearer $apiKey")
                 connectTimeout = 30_000
-                readTimeout = 60_000
+                readTimeout = if (ProjectContext.isUltra(model)) 120_000 else 60_000
                 doOutput = true
             }
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }

@@ -129,7 +129,7 @@ object ModelCatalog {
             displayName = "Nemotron 3.5 Super VL (Grátis)",
             providerId = PROVIDER_OPENROUTER,
             providerName = "OpenRouter",
-            description = "Grátis no OpenRouter, sem cartão. 1M de contexto, rápido, bom para código (Kotlin/Luau) — é o gratuito padrão do modo Automático para código. Limite grátis: 50 requisições/dia.",
+            description = "Grátis no OpenRouter, sem cartão. 1M de contexto, rápido, bom para código (Kotlin/Luau) — fallback rápido do Ultra no modo Automático. Limite grátis: 50 requisições/dia.",
             tier = ModelTier.FREE,
             bestFor = ModelStrength.CODE
         ),
@@ -138,7 +138,7 @@ object ModelCatalog {
             displayName = "Nemotron 3 Ultra (Grátis)",
             providerId = PROVIDER_OPENROUTER,
             providerName = "OpenRouter",
-            description = "Grátis no OpenRouter, sem cartão. 1M de contexto, 550B de parâmetros — o gratuito mais forte para raciocínio e código longo, mais lento que o Super VL. Limite grátis: 50 requisições/dia.",
+            description = "Grátis no OpenRouter, sem cartão. 1M de contexto, 550B de parâmetros — o gratuito mais forte para raciocínio e código longo, mais lento que o Super VL. É o padrão do modo Automático para código. Limite grátis: 50 requisições/dia.",
             tier = ModelTier.FREE,
             bestFor = ModelStrength.CODE
         ),
@@ -154,7 +154,7 @@ object ModelCatalog {
             displayName = "Nemotron 3.5 Super VL via NVIDIA (Grátis)",
             providerId = PROVIDER_NVIDIA,
             providerName = "NVIDIA NIM",
-            description = "Grátis direto na NVIDIA (build.nvidia.com, sem cartão). 1M de contexto, rápido, para código — prefira este quando tiver a chave NVIDIA, o limite é bem maior que o do OpenRouter.",
+            description = "Grátis direto na NVIDIA (build.nvidia.com, sem cartão). 1M de contexto, rápido, para código — fallback rápido do Ultra quando tiver a chave NVIDIA, o limite é bem maior que o do OpenRouter.",
             tier = ModelTier.FREE,
             bestFor = ModelStrength.CODE
         ),
@@ -163,7 +163,7 @@ object ModelCatalog {
             displayName = "Nemotron 3 Ultra via NVIDIA (Grátis)",
             providerId = PROVIDER_NVIDIA,
             providerName = "NVIDIA NIM",
-            description = "Grátis direto na NVIDIA (build.nvidia.com, sem cartão). 1M de contexto, o gratuito mais forte para código longo e raciocínio, mais lento que o Super VL.",
+            description = "Grátis direto na NVIDIA (build.nvidia.com, sem cartão). 1M de contexto, o gratuito mais forte para código longo e raciocínio, mais lento que o Super VL. É o padrão do modo Automático para código.",
             tier = ModelTier.FREE,
             bestFor = ModelStrength.CODE
         ),
@@ -229,8 +229,8 @@ object ModelCatalog {
     /** Models for the picker chips on the chat screen (auto + shortcuts). */
     val pickerChips: List<Pair<String, String>> = listOf(
         SELECTION_AUTO to "Automático",
-        "nvidia/nemotron-3.5-super-vl:free" to "Nemotron 3.5 • Grátis",
         "nvidia/nemotron-3-ultra-550b-a55b:free" to "Nemotron Ultra • Grátis",
+        "nvidia/nemotron-3.5-super-vl:free" to "Nemotron 3.5 • Grátis",
         "gemini-4-neon" to "Neon • Pago",
         "anthropic/claude-fable-5.2" to "Claude Fable • Pago",
         "openai/gpt-6.2-sol" to "GPT Sol • Pago",
