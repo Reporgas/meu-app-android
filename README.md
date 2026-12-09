@@ -1,6 +1,18 @@
-# Synapse v2.3
+# Synapse v2.4
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+
+## O que mudou na v2.4 — redesign "Central de Comando" (v1.5.0)
+
+- **Início como primeira tela**: cartão de status (chaves configuradas, Modo Real, skills ativas), ações rápidas (Abrir app, Alarme, Lembrete, Web) e atividade recente. Alarme e lembrete abrem um diálogo na hora, sem precisar digitar o comando no chat.
+- **Barra inferior refeita**: 5 destinos com ícone e nome curto — Início, Chat, Apps, Criar, Web. O problema das etiquetas verticais acabou: não há mais botão de texto sem ícone. Ajustes saíram da barra e abrem pela engrenagem no topo.
+- **Skills dentro de Ajustes**: a lista completa das 26 skills (só leitura) fica na tela de Ajustes. A linha "Skills: X • Y" embaixo de cada resposta da IA continua.
+- **Chat em ordem**: seletor de modelo compacto logo abaixo do topo, mensagens no meio, ações rápidas logo acima do campo de texto e o campo fixo embaixo. O aviso de "sem chave" virou um banner que pode ser dispensado. Mensagens agora têm balões (as suas à direita, as do Synapse à esquerda).
+- **Alarme corrigido**: o app checa antes se algum app de relógio responde ao pedido do sistema; no Poco/HyperOS nada responde, então o alarme é criado dentro do Synapse com o AlarmManager (novo `AlarmReceiver`) e avisa com notificação sonora na hora. Se falhar, o erro aparece com o motivo, em vez de uma mensagem genérica.
+- **Web sem tela branca**: a aba Web abre com barra de endereço no topo e atalhos (Google, Bard, YouTube, OLX, Mercado Livre). Enquanto nenhuma página foi aberta, aparece um estado vazio com texto — nunca um WebView em branco.
+- **Criar app em ordem**: a descrição vem primeiro (campo grande), depois nome e pacote, um botão grande "Gerar projeto", estado visível enquanto gera e um cartão com o resultado (pasta, arquivos, passos do GitHub).
+- **Visual sóbrio**: fundo neutro quente, texto quase branco e um único acento contido (âmbar). Sem gradiente roxo/azul, sem cartão brilhando, sem emoji decorativo. O app precisa parecer uma ferramenta profissional acabada, não uma demonstração.
+- **Sem permissão nova**: o `AlarmReceiver` usa o AlarmManager, que já era usado pelos lembretes. Permissões continuam as mesmas da v1.
 
 ## O que mudou na v2.3 — uso da web e navegador vivo (protótipo)
 
@@ -9,7 +21,7 @@ Assistente pessoal para Android, com chat com várias IAs, memória no celular, 
   - `fetch_page` — lê o texto de uma página (título + texto legível, cortado em ~8000 caracteres) para o modelo resumir ou responder sobre ela.
   - `open_in_browser` — abre um link no navegador do celular (fora do Synapse).
   - Pedidos com "pesquise", "compare", links ou "abre o site" passam a rotear para essas ferramentas, e a pesquisa em várias passadas (v2.1) usa a busca de verdade quando a pergunta é de web, citando as fontes.
-- **Navegador vivo (protótipo) — aba Navegador**: um WebView dentro do app, que a IA dirige por JavaScript e que o usuário pode assumir a qualquer momento. Ferramentas: `browse_open` (abrir URL), `browse_read` (ler título, texto visível e elementos clicáveis), `browse_tap` (tocar num botão/link pelo índice), `browse_type` (digitar num campo) e `browse_navigate` (ir para outra URL). Na tela há "Assumir controle" (a IA para de mexer na página) e "Devolver o controle à IA".
+- **Navegador vivo (protótipo) — aba Web**: um WebView dentro do app, que a IA dirige por JavaScript e que o usuário pode assumir a qualquer momento. Ferramentas: `browse_open` (abrir URL), `browse_read` (ler título, texto visível e elementos clicáveis), `browse_tap` (tocar num botão/link pelo índice), `browse_type` (digitar num campo) e `browse_navigate` (ir para outra URL). Na tela há "Assumir controle" (a IA para de mexer na página) e "Devolver o controle à IA".
 - **Limites honestos do navegador vivo**: a IA só enxerga o que o JavaScript devolve (título, texto visível, elementos clicáveis) — ela não "vê" a página como uma pessoa. Login, CAPTCHA e sites com proteção anti-robô travam a IA; nesses casos o app avisa e pede para o usuário assumir o controle, em vez de fingir que conseguiu. Cada comando tem limite de 15 segundos. É um protótipo: funciona bem em páginas simples e de leitura, e pede ajuda do usuário no resto.
 - **Sem permissão nova**: só INTERNET (já existia desde a v1). Sem root, sem chave nova — a busca na web não precisa de chave.
 
@@ -18,7 +30,7 @@ Assistente pessoal para Android, com chat com várias IAs, memória no celular, 
 - **26 skills embutidas** (em `app/src/main/assets/skills/`): programação (TDD, depuração sistemática, verificação, revisão de código, design, código limpo, arquitetura), IA (criar skills, testar app), meta-skills (destilar conteúdo em skill, auto-aperfeiçoamento), estratégia (brainstorming, planos, estratégia Rumelt, descoberta e estratégia de produto, validação de ideia, Mom Test, pesquisa de mercado, análise de produto), pesquisa (fluxo e desenho de pesquisa) e conversa (diálogo equilibrado, grill-me, alinhamento pessoal).
 - **Ativação automática — sem botão por skill**: o roteador (`skills/SkillRouter.kt`) lê o pedido, pontua as skills por palavras-chave (português + inglês) e injeta no prompt do modelo no máximo 2 corpos de skill por resposta. Exemplos: "o app travou com um bug" ativa Depuração Sistemática; "revise este código" ativa Revisão de Código; "vale a pena construir essa ideia?" ativa Validação de Ideia. Cada resposta mostra as skills usadas ("Skills: Depuração Sistemática • Modo Real") ou "Skills: nenhuma específica".
 - **Modo Real**: o "honest-feedback" não é roteado — suas regras ficam sempre no prompt base enquanto o botão "Modo Real" estiver ligado (padrão: ligado). Direto, sem bajulação, dizendo quando uma ideia está errada e por quê, sempre em pt-BR.
-- **Aba Skills**: lista read-only das 26 skills com nome, categoria e descrição, mais a nota de que a ativação é automática.
+- **Skills em Ajustes** (desde a v2.4; antes era uma aba): lista read-only das 26 skills com nome, categoria e descrição, mais a nota de que a ativação é automática.
 - **Ajustes**: só dois botões mestres — "Modo Real" (padrão ligado) e "Skills automáticas" (padrão ligado). Desligar "Skills automáticas" para de injetar corpos de skill; o Modo Real continua valendo se estiver ligado.
 - **Licenças**: skills adaptadas de projetos abertos no GitHub (MIT e Apache 2.0), com fonte anotada em cada arquivo. As skills Market Research e Product Analytics (borghei/Claude-Skills, MIT + Commons Clause) podem ser usadas dentro do Synapse, mas **não podem ser vendidas nem oferecidas como serviço pago**.
 
