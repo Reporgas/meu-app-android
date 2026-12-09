@@ -8,8 +8,8 @@ import androidx.security.crypto.MasterKey
 /**
  * Settings that stay on the phone only.
  *
- * The Gemini API key and the optional Neon database URL are stored in
- * encrypted local storage (EncryptedSharedPreferences). They are never
+ * The Gemini, OpenRouter and NVIDIA API keys and the optional Neon database
+ * URL are stored in encrypted local storage (EncryptedSharedPreferences). They are never
  * written into the code, never uploaded to any repository, and the key is
  * only ever sent from the phone to the Gemini API. If encrypted storage
  * cannot be created on a device, we fall back to plain private preferences
@@ -36,10 +36,15 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_GEMINI, "") ?: ""
         set(value) = prefs.edit().putString(KEY_GEMINI, value.trim()).apply()
 
-    /** OpenRouter API key. One key unlocks Claude, GPT, DeepSeek and more. */
+    /** OpenRouter API key. One key unlocks Claude, GPT, Muse Ember and more. */
     var openRouterApiKey: String
         get() = prefs.getString(KEY_OPENROUTER, "") ?: ""
         set(value) = prefs.edit().putString(KEY_OPENROUTER, value.trim()).apply()
+
+    /** NVIDIA NIM API key (free nvapi- key from build.nvidia.com, no card). */
+    var nvidiaApiKey: String
+        get() = prefs.getString(KEY_NVIDIA, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_NVIDIA, value.trim()).apply()
 
     /** Optional Neon database URL. Empty by default; only used if the user fills it in. */
     var neonDatabaseUrl: String
@@ -49,6 +54,8 @@ class SettingsStore(context: Context) {
     val hasGeminiKey: Boolean get() = geminiApiKey.isNotEmpty()
 
     val hasOpenRouterKey: Boolean get() = openRouterApiKey.isNotEmpty()
+
+    val hasNvidiaKey: Boolean get() = nvidiaApiKey.isNotEmpty()
 
     /**
      * "Modo Real" (honest-feedback): the direct, no-flattery standing mode.
@@ -75,9 +82,14 @@ class SettingsStore(context: Context) {
         prefs.edit().remove(KEY_OPENROUTER).apply()
     }
 
+    fun clearNvidiaKey() {
+        prefs.edit().remove(KEY_NVIDIA).apply()
+    }
+
     companion object {
         private const val KEY_GEMINI = "gemini_api_key"
         private const val KEY_OPENROUTER = "openrouter_api_key"
+        private const val KEY_NVIDIA = "nvidia_api_key"
         private const val KEY_NEON = "neon_database_url"
         private const val KEY_REAL_MODE = "real_mode"
         private const val KEY_AUTO_SKILLS = "auto_skills"
