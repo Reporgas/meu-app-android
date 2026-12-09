@@ -4,6 +4,7 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -71,7 +74,7 @@ import com.meuapp.ai.ModelCatalog
 import com.meuapp.data.ChatMessage
 
 /**
- * Estrutura v1.5 ("Central de Comando").
+ * Estrutura v1.5.2 ("Central de Comando" + Nemotron grátis).
  *
  * - Primeira tela é o Início: status (chaves, Modo Real, skills) e ações
  *   rápidas. Depois, 5 destinos na barra inferior, sempre com ícone e
@@ -87,7 +90,7 @@ fun SynapseApp(viewModel: SynapseViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Synapse • v1.5") },
+                title = { Text("Synapse • v1.5.2") },
                 actions = {
                     if (state.tab != Tab.SETTINGS) {
                         IconButton(onClick = { viewModel.setTab(Tab.SETTINGS) }) {
@@ -184,6 +187,7 @@ private fun HomeScreen(viewModel: SynapseViewModel) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("Status", style = MaterialTheme.typography.titleMedium)
+                StatusRow("IA NVIDIA (Nemotron)", if (state.hasNvidiaKey) "chave configurada" else "sem chave", state.hasNvidiaKey)
                 StatusRow("IA Gemini", if (state.hasGeminiKey) "chave configurada" else "sem chave", state.hasGeminiKey)
                 StatusRow("IA OpenRouter", if (state.hasOpenRouterKey) "chave configurada" else "sem chave", state.hasOpenRouterKey)
                 StatusRow("Modo Real", if (state.realMode) "ligado" else "desligado", state.realMode)
@@ -195,7 +199,7 @@ private fun HomeScreen(viewModel: SynapseViewModel) {
             }
         }
 
-        if (!state.hasGeminiKey && !state.hasOpenRouterKey) {
+        if (!state.hasGeminiKey && !state.hasOpenRouterKey && !state.hasNvidiaKey) {
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -208,8 +212,8 @@ private fun HomeScreen(viewModel: SynapseViewModel) {
                     Text("Sem chave de IA", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Sem chave, o chat responde comandos e ações no celular. " +
-                            "Com uma chave, você conversa com a IA: Gemini (grátis, no Google AI Studio) " +
-                            "ou OpenRouter (uma só chave libera Claude, GPT, DeepSeek e mais).",
+                            "Com uma chave, você conversa com a IA: NVIDIA (grátis, em build.nvidia.com, libera o Nemotron, melhor gratuito para código), " +
+                            "Gemini (grátis, no Google AI Studio) ou OpenRouter (uma só chave libera Claude, GPT, Nemotron, Muse Ember e mais).",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Button(onClick = { viewModel.setTab(Tab.SETTINGS) }) {
@@ -475,9 +479,11 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                     OutlinedButton(onClick = { viewModel.selectModel(modelId) }) { Text(label) }
                 }
             }
+            // Espaço no fim da rolagem para o último chip nunca ficar cortado na borda.
+            Spacer(modifier = Modifier.width(12.dp))
         }
         // 2. Aviso de "sem chave" — pode ser dispensado, não é rodapé fixo.
-        if (!state.hasGeminiKey && !state.hasOpenRouterKey && !state.keyBannerDismissed) {
+        if (!state.hasGeminiKey && !state.hasOpenRouterKey && !state.hasNvidiaKey && !state.keyBannerDismissed) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                     .clip(RoundedCornerShape(8.dp))
@@ -500,7 +506,8 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 4.dp)
+            // Margem generosa no topo e embaixo: nenhum balão fica cortado na borda da tela.
+            contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp)
         ) {
             items(state.messages) { message ->
                 MessageBubble(message)
@@ -526,6 +533,8 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
             OutlinedButton(onClick = { input = "lembre-me de  em 10 minutos" }) { Text("Lembrete") }
             OutlinedButton(onClick = { input = "ligar para " }) { Text("Ligar") }
             OutlinedButton(onClick = { viewModel.setTab(Tab.BROWSER) }) { Text("Web") }
+            // Espaço no fim da rolagem para o último chip nunca ficar cortado na borda.
+            Spacer(modifier = Modifier.width(12.dp))
         }
         // 5. Campo de texto fixo embaixo.
         Row(
@@ -562,6 +571,26 @@ private fun MessageBubble(message: ChatMessage) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        if (message.isError) {
+            // Erro da IA: cartão próprio, com borda e ícone de aviso — nunca um balão cinza comum.
+            Row(
+                modifier = Modifier.fillMaxWidth(0.88f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.error, RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Icon(
+                    Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(end = 8.dp).size(20.dp)
+                )
+                Text(message.text, style = MaterialTheme.typography.bodyMedium)
+            }
+            return@Column
         }
         Box(
             modifier = Modifier.fillMaxWidth(0.88f)
@@ -752,6 +781,9 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
     var openRouterText by remember { mutableStateOf("") }
     var showOpenRouterKey by remember { mutableStateOf(false) }
     var clearOpenRouterKey by remember { mutableStateOf(false) }
+    var nvidiaText by remember { mutableStateOf("") }
+    var showNvidiaKey by remember { mutableStateOf(false) }
+    var clearNvidiaKey by remember { mutableStateOf(false) }
     var neonText by remember(state.neonUrl) { mutableStateOf(state.neonUrl) }
 
     Column(
@@ -764,7 +796,7 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
         Spacer(modifier = Modifier.height(6.dp))
         Text("Chave do Gemini: " + if (state.hasGeminiKey) "configurada" else "não configurada")
         Text(
-            "Libera o Gemini 4 Neon (melhor para código) e o Hydrogen (rápido). Pegue uma grátis em Google AI Studio (aistudio.google.com).",
+            "Libera o Gemini 3.8 Flash (grátis). Neon e Hydrogen são pagos e não funcionam com a chave grátis. Pegue uma grátis em Google AI Studio (aistudio.google.com).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -787,7 +819,7 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
         Spacer(modifier = Modifier.height(12.dp))
         Text("Chave do OpenRouter: " + if (state.hasOpenRouterKey) "configurada" else "não configurada")
         Text(
-            "Uma só chave libera Claude, GPT, DeepSeek, Kimi, GLM e Grok. Modelos marcados como \"Grátis\" funcionam numa conta grátis, sem cartão; os pagos usam créditos da conta. Crie a conta em openrouter.ai.",
+            "Uma só chave libera Claude, GPT, Nemotron, Muse Ember, Kimi, GLM e Grok. Modelos marcados como \"Grátis\" funcionam numa conta grátis, sem cartão; os pagos usam créditos da conta. Crie a conta em openrouter.ai.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -808,6 +840,31 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
             Text("Apagar a chave salva")
         }
         Spacer(modifier = Modifier.height(12.dp))
+        Text("Chave da NVIDIA (Nemotron): " + if (state.hasNvidiaKey) "configurada" else "não configurada")
+        Text(
+            "Grátis, sem cartão: crie uma conta em build.nvidia.com e gere a chave (começa com "nvapi-"). " +
+                "Libera o Nemotron 3.5 Super VL e o Nemotron 3 Ultra direto na NVIDIA, com limite bem maior que o do OpenRouter (~10.000 requisições/dia). " +
+                "Sem a chave, o mesmo Nemotron funciona via OpenRouter, com limite de 50 requisições/dia.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        TextField(
+            value = nvidiaText,
+            onValueChange = { nvidiaText = it },
+            placeholder = { Text("Cole a chave da NVIDIA aqui (nvapi-…)") },
+            visualTransformation = if (showNvidiaKey) VisualTransformation.None else PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = showNvidiaKey, onCheckedChange = { showNvidiaKey = it })
+            Text("Mostrar chave")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = clearNvidiaKey, onCheckedChange = { clearNvidiaKey = it })
+            Text("Apagar a chave salva")
+        }
+        Spacer(modifier = Modifier.height(12.dp))
         Text("URL do Neon (opcional, para memória na nuvem no futuro — pode deixar vazio):")
         TextField(
             value = neonText,
@@ -817,11 +874,13 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
         )
         Spacer(modifier = Modifier.height(8.dp))
         Button(onClick = {
-            viewModel.saveSettings(keyText, neonText, clearKey, openRouterText, clearOpenRouterKey)
+            viewModel.saveSettings(keyText, neonText, clearKey, openRouterText, clearOpenRouterKey, nvidiaText, clearNvidiaKey)
             keyText = ""
             clearKey = false
             openRouterText = ""
             clearOpenRouterKey = false
+            nvidiaText = ""
+            clearNvidiaKey = false
         }) { Text("Salvar ajustes") }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
