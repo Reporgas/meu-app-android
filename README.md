@@ -1,6 +1,14 @@
-# Synapse v2.4.1
+# Synapse v2.5
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+
+## O que mudou na v2.5 — Nemotron grátis no modo Automático (v1.5.2)
+
+- **Nemotron 3.5 Super VL e Nemotron 3 Ultra, grátis**: dois modelos da NVIDIA, com 1M de contexto, entram no catálogo — via OpenRouter (`nvidia/nemotron-3.5-super-vl:free` e `nvidia/nemotron-3-ultra-550b-a55b:free`, limite grátis 50 requisições/dia) e direto na NVIDIA NIM (`nvidia/nemotron-3.5-super-vl-120b-a12b` e `nvidia/nemotron-3-ultra-550b-a55b`, chave grátis `nvapi-…` em build.nvidia.com, sem cartão, ~40 req/min e ~10.000 req/dia). Os ids da NIM **não** têm o sufixo `:free` — esse sufixo só existe no OpenRouter.
+- **Padrão novo para código**: no modo Automático, pedido de código vai primeiro para o Nemotron 3.5 Super VL via NVIDIA (se a chave estiver configurada), depois para o mesmo modelo via OpenRouter, depois Muse Ember e Gemini 3.8 Flash. O Ultra fica como segunda opção manual (mais forte, mais lento). Muse Ember e Flint continuam como fallback gratuito.
+- **Chave da NVIDIA em Ajustes**: campo próprio, guardado em armazenamento criptografado como as outras chaves, nunca no código. Sem a chave, a tela diz onde pegar grátis. O fallback no 429 agora tenta Nemotron (NVIDIA → OpenRouter → Ultra → Muse Ember → Flash), nunca um modelo pago.
+- **Correção do upload da v1.5.1**: os 4 arquivos que faltavam no GitHub (`MemoryStore.kt`, `SettingsStore.kt`, `SynapseScreens.kt`, `AiRouterTest.kt`) foram enviados — o repositório não compilava porque o `SynapseViewModel` novo chamava `ChatMessage(isError = true)` e o `MemoryStore` antigo não tinha esse campo.
+- **Texto corrigido em Ajustes**: a chave do Gemini libera só o Flash grátis — Neon e Hydrogen são pagos e não funcionam com a chave grátis (antes a tela dizia que liberava os dois).
 
 ## O que mudou na v2.4.1 — chat que funciona com chave grátis (v1.5.1)
 
@@ -45,8 +53,8 @@ Assistente pessoal para Android, com chat com várias IAs, memória no celular, 
 ## O que mudou na v2
 
 - **Várias IAs no mesmo chat**: além do Gemini direto, o Synapse agora fala com Claude, GPT, Muse Ember, Kimi, GLM e Grok através do OpenRouter — uma só chave do OpenRouter libera todos eles. Cada resposta mostra qual modelo respondeu (ex.: "— via Claude Fable 5.2").
-- **Modo Automático (padrão)**: o Synapse escolhe a melhor IA para cada pedido — e nunca escolhe um modelo pago sozinho (desde a v2.4.1). Pedido de código vai para o Muse Ember (grátis) ou o Gemini 3.8 Flash (grátis); pergunta rápida e o resto vão para o Flash ou o Muse Ember. Modelos pagos (Neon, Hydrogen, Claude Fable...) só respondem quando você toca neles no seletor.
-- **Escolha manual**: na tela de conversa há botões para fixar um modelo — Automático, Neon • Pago, Claude Fable • Pago, GPT Sol • Pago, Muse Ember • Grátis ou Flash • Grátis.
+- **Modo Automático (padrão)**: o Synapse escolhe a melhor IA para cada pedido — e nunca escolhe um modelo pago sozinho (desde a v2.4.1). Pedido de código vai para o Nemotron 3.5 Super VL (grátis, via NVIDIA ou OpenRouter) ou o Gemini 3.8 Flash (grátis); pergunta rápida e o resto vão para o Flash ou o Nemotron. Modelos pagos (Neon, Hydrogen, Claude Fable...) só respondem quando você toca neles no seletor.
+- **Escolha manual**: na tela de conversa há botões para fixar um modelo — Automático, Nemotron 3.5 • Grátis, Nemotron Ultra • Grátis, Neon • Pago, Claude Fable • Pago, GPT Sol • Pago, Muse Ember • Grátis ou Flash • Grátis.
 - **Modelos grátis marcados**: na lista, os modelos gratuitos aparecem como "Grátis" e os pagos como "Pago (créditos OpenRouter)" ou "Pago (plano Google)".
 
 ## Modelos (catálogo em `ai/ModelCatalog.kt`)
@@ -61,6 +69,10 @@ Assistente pessoal para Android, com chat com várias IAs, memória no celular, 
 | Claude Sonnet 5.5 | OpenRouter | Pago | Conversa geral |
 | GPT-6.2 Astra | OpenRouter | Pago | Código (tarefas difíceis) |
 | GPT-6.2 Sol | OpenRouter | Pago | Código (bom e barato) |
+| Nemotron 3.5 Super VL | OpenRouter | **Grátis** | Código |
+| Nemotron 3 Ultra | OpenRouter | **Grátis** | Código |
+| Nemotron 3.5 Super VL (via NVIDIA) | NVIDIA NIM | **Grátis** | Código |
+| Nemotron 3 Ultra (via NVIDIA) | NVIDIA NIM | **Grátis** | Código |
 | Muse Ember | OpenRouter | **Grátis** | Código |
 | Flint | OpenRouter | **Grátis** | Código |
 | Kimi K3 | OpenRouter | Pago | Código |
@@ -75,7 +87,8 @@ Se um modelo mudar de nome no provedor, basta trocar o `id` dele no `ModelCatalo
 As chaves são digitadas dentro do app, em Ajustes, e ficam guardadas só no celular, em armazenamento criptografado. Elas nunca ficam no código nem em nenhum arquivo do repositório, e só são enviadas do celular para a API de cada provedor.
 
 - **Chave do Gemini** — grátis no Google AI Studio (aistudio.google.com). Libera o Gemini 3.8 Flash (grátis). Neon e Hydrogen são pagos e não funcionam com a chave grátis.
-- **Chave do OpenRouter** — conta grátis em openrouter.ai (a chave começa com `sk-or-…`). Uma só chave libera Claude, GPT, Muse Ember e os demais. Os modelos grátis, como o Muse Ember, funcionam sem cartão; os pagos precisam de créditos na conta.
+- **Chave do OpenRouter** — conta grátis em openrouter.ai (a chave começa com `sk-or-…`). Uma só chave libera Claude, GPT, Nemotron, Muse Ember e os demais. Os modelos grátis, como o Nemotron 3.5 Super VL, funcionam sem cartão; os pagos precisam de créditos na conta.
+- **Chave da NVIDIA** — grátis em build.nvidia.com (a chave começa com `nvapi-…`, sem cartão). Libera o Nemotron 3.5 Super VL e o Nemotron 3 Ultra direto na NVIDIA, com limite bem maior (~10.000 requisições/dia) que o do OpenRouter (50/dia). Sem ela, o mesmo Nemotron funciona via OpenRouter.
 
 Sem nenhuma chave, o chat explica o que falta e continua funcionando para comandos e ações no celular. Se um provedor der erro (chave inválida, sem créditos, limite atingido, sem internet), o app mostra o problema em português e sugere o que fazer, em vez de travar.
 
@@ -103,6 +116,6 @@ A inteligência dos modelos fica no servidor deles, não no APK — então a v2.
 
 Toda vez que algo é enviado para a branch `main`, o GitHub Actions compila o APK de depuração e o disponibiliza em Actions → Artifacts (`synapse-debug-apk`).
 
-- App: **Synapse 1.4.0** (versionCode 5)
+- App: **Synapse 1.5.2** (versionCode 10)
 - Pacote: `com.meuapp`
 - minSdk 24, compileSdk 34, targetSdk 34
