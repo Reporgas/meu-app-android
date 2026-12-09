@@ -31,6 +31,8 @@ object ModelCatalog {
 
     const val PROVIDER_GEMINI = "gemini"
     const val PROVIDER_OPENROUTER = "openrouter"
+    /** NVIDIA NIM — free hosted endpoints at integrate.api.nvidia.com/v1. */
+    const val PROVIDER_NVIDIA = "nvidia"
 
     /** Shown in the model picker as "Automático". */
     const val SELECTION_AUTO = "auto"
@@ -118,6 +120,53 @@ object ModelCatalog {
         // Slugs verified against the live catalog (GET openrouter.ai/api/v1/models,
         // pricing prompt 0 / completion 0). deepseek/deepseek-chat:free does NOT
         // exist in the catalog — it was a dead slug and has been removed.
+        // Nemotron 3.5 Super VL and Nemotron 3 Ultra: both verified free on
+        // 2026-12-09 (20/20 answered in a Nov 2026 free-model benchmark, 1M
+        // context). Super VL is fast (~106 tok/s) and multimodal; Ultra is
+        // slower (~29 tok/s) but the strongest free reasoning/coding model.
+        AiModel(
+            id = "nvidia/nemotron-3.5-super-vl:free",
+            displayName = "Nemotron 3.5 Super VL (Grátis)",
+            providerId = PROVIDER_OPENROUTER,
+            providerName = "OpenRouter",
+            description = "Grátis no OpenRouter, sem cartão. 1M de contexto, rápido, bom para código (Kotlin/Luau) — é o gratuito padrão do modo Automático para código. Limite grátis: 50 requisições/dia.",
+            tier = ModelTier.FREE,
+            bestFor = ModelStrength.CODE
+        ),
+        AiModel(
+            id = "nvidia/nemotron-3-ultra-550b-a55b:free",
+            displayName = "Nemotron 3 Ultra (Grátis)",
+            providerId = PROVIDER_OPENROUTER,
+            providerName = "OpenRouter",
+            description = "Grátis no OpenRouter, sem cartão. 1M de contexto, 550B de parâmetros — o gratuito mais forte para raciocínio e código longo, mais lento que o Super VL. Limite grátis: 50 requisições/dia.",
+            tier = ModelTier.FREE,
+            bestFor = ModelStrength.CODE
+        ),
+        // ---- NVIDIA NIM direct (free hosted endpoints, no card) ----
+        // Same models, called straight at integrate.api.nvidia.com/v1 with a
+        // free nvapi- key from build.nvidia.com. NIM model ids have no ":free"
+        // suffix: nvidia/nemotron-3.5-super-vl-120b-a12b and
+        // nvidia/nemotron-3-ultra-550b-a55b (verified 2026-11-26, ~40 req/min,
+        // ~10.000 req/dia). Much more generous than OpenRouter's 50/day, so
+        // the router prefers NIM when its key is set.
+        AiModel(
+            id = "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            displayName = "Nemotron 3.5 Super VL via NVIDIA (Grátis)",
+            providerId = PROVIDER_NVIDIA,
+            providerName = "NVIDIA NIM",
+            description = "Grátis direto na NVIDIA (build.nvidia.com, sem cartão). 1M de contexto, rápido, para código — prefira este quando tiver a chave NVIDIA, o limite é bem maior que o do OpenRouter.",
+            tier = ModelTier.FREE,
+            bestFor = ModelStrength.CODE
+        ),
+        AiModel(
+            id = "nvidia/nemotron-3-ultra-550b-a55b",
+            displayName = "Nemotron 3 Ultra via NVIDIA (Grátis)",
+            providerId = PROVIDER_NVIDIA,
+            providerName = "NVIDIA NIM",
+            description = "Grátis direto na NVIDIA (build.nvidia.com, sem cartão). 1M de contexto, o gratuito mais forte para código longo e raciocínio, mais lento que o Super VL.",
+            tier = ModelTier.FREE,
+            bestFor = ModelStrength.CODE
+        ),
         AiModel(
             id = "meta/muse-ember-1.1:free",
             displayName = "Muse Ember (Grátis)",
@@ -180,6 +229,8 @@ object ModelCatalog {
     /** Models for the picker chips on the chat screen (auto + shortcuts). */
     val pickerChips: List<Pair<String, String>> = listOf(
         SELECTION_AUTO to "Automático",
+        "nvidia/nemotron-3.5-super-vl:free" to "Nemotron 3.5 • Grátis",
+        "nvidia/nemotron-3-ultra-550b-a55b:free" to "Nemotron Ultra • Grátis",
         "gemini-4-neon" to "Neon • Pago",
         "anthropic/claude-fable-5.2" to "Claude Fable • Pago",
         "openai/gpt-6.2-sol" to "GPT Sol • Pago",
@@ -190,6 +241,7 @@ object ModelCatalog {
     fun tierLabel(model: AiModel): String = when {
         model.tier == ModelTier.FREE -> "Grátis"
         model.providerId == PROVIDER_GEMINI -> "Pago (plano Google)"
+        model.providerId == PROVIDER_NVIDIA -> "Pago (créditos NVIDIA)"
         else -> "Pago (créditos OpenRouter)"
     }
 }
