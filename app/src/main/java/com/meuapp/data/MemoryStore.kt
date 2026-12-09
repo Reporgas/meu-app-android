@@ -13,18 +13,30 @@ import java.io.File
  * database URL (kept in SettingsStore) is only a future sync target and is
  * empty by default; this store never talks to the network.
  */
-data class ChatMessage(val role: String, val text: String, val time: Long = System.currentTimeMillis()) {
+data class ChatMessage(
+    val role: String,
+    val text: String,
+    val time: Long = System.currentTimeMillis(),
+    /** Display name of the AI model that wrote this reply ("" for user messages). */
+    val model: String = "",
+    /** Names of the skills auto-activated for this reply (" • "-joined, "" when none). */
+    val skills: String = ""
+) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("role", role)
         put("text", text)
         put("time", time)
+        put("model", model)
+        put("skills", skills)
     }
 
     companion object {
         fun fromJson(obj: JSONObject): ChatMessage = ChatMessage(
             role = obj.optString("role", "synapse"),
             text = obj.optString("text", ""),
-            time = obj.optLong("time", 0L)
+            time = obj.optLong("time", 0L),
+            model = obj.optString("model", ""),
+            skills = obj.optString("skills", "")
         )
     }
 }

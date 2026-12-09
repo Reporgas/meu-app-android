@@ -36,6 +36,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_GEMINI, "") ?: ""
         set(value) = prefs.edit().putString(KEY_GEMINI, value.trim()).apply()
 
+    /** OpenRouter API key. One key unlocks Claude, GPT, DeepSeek and more. */
+    var openRouterApiKey: String
+        get() = prefs.getString(KEY_OPENROUTER, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_OPENROUTER, value.trim()).apply()
+
     /** Optional Neon database URL. Empty by default; only used if the user fills it in. */
     var neonDatabaseUrl: String
         get() = prefs.getString(KEY_NEON, "") ?: ""
@@ -43,12 +48,38 @@ class SettingsStore(context: Context) {
 
     val hasGeminiKey: Boolean get() = geminiApiKey.isNotEmpty()
 
+    val hasOpenRouterKey: Boolean get() = openRouterApiKey.isNotEmpty()
+
+    /**
+     * "Modo Real" (honest-feedback): the direct, no-flattery standing mode.
+     * Default ON. One master toggle in Settings — no per-skill toggles.
+     */
+    var realMode: Boolean
+        get() = prefs.getBoolean(KEY_REAL_MODE, true)
+        set(value) = prefs.edit().putBoolean(KEY_REAL_MODE, value).apply()
+
+    /**
+     * Automatic skill activation: the router picks the right skills for
+     * each request. Default ON. When off, no skill bodies are injected
+     * (Modo Real still applies if its own toggle is on).
+     */
+    var autoSkills: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_SKILLS, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_SKILLS, value).apply()
+
     fun clearKey() {
         prefs.edit().remove(KEY_GEMINI).apply()
     }
 
+    fun clearOpenRouterKey() {
+        prefs.edit().remove(KEY_OPENROUTER).apply()
+    }
+
     companion object {
         private const val KEY_GEMINI = "gemini_api_key"
+        private const val KEY_OPENROUTER = "openrouter_api_key"
         private const val KEY_NEON = "neon_database_url"
+        private const val KEY_REAL_MODE = "real_mode"
+        private const val KEY_AUTO_SKILLS = "auto_skills"
     }
 }
