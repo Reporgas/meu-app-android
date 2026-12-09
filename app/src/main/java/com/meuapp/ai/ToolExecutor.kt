@@ -52,7 +52,7 @@ class ToolExecutor(
     private val projectGenerator: ProjectGenerator,
     private val onFactsChanged: () -> Unit = {},
     private val onProjectGenerated: (GeneratedProject) -> Unit = {},
-    /** Navegador vivo (aba Navegador). Null = ferramentas browse_* avisam que não há navegador. */
+    /** Navegador vivo (aba Web). Null = ferramentas browse_* avisam que não há navegador. */
     private val liveBrowser: LiveBrowserController? = null,
     /** Chamado quando uma ferramenta abre o navegador vivo, para a tela trocar para a aba dele. */
     private val onBrowserOpened: () -> Unit = {},
@@ -195,11 +195,11 @@ class ToolExecutor(
         }
         "browse_open" -> {
             if (isBrowserUserControlled()) {
-                return fail("O usuário assumiu o controle do navegador vivo. Avise-o disso e espere ele devolver o controle à IA na aba Navegador.")
+                return fail("O usuário assumiu o controle do navegador vivo. Avise-o disso e espere ele devolver o controle à IA na aba Web.")
             }
 
             val browser = liveBrowser
-                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Navegador e tente de novo.")
+                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Web e tente de novo.")
             val url = call.stringArg("url")
                 ?: return fail("Ferramenta \"browse_open\" sem a URL.")
             val normalized = WebUrl.normalize(url)
@@ -209,18 +209,18 @@ class ToolExecutor(
             if (!ok) {
                 ToolResult(false, "Não consegui abrir \"$url\" no navegador vivo.", "✗ Não consegui abrir a página.")
             } else {
-                ToolResult(true, "Abrindo $normalized no navegador vivo do Synapse (aba Navegador).", "✓ Abrindo a página no navegador vivo…")
+                ToolResult(true, "Abrindo $normalized no navegador vivo do Synapse (aba Web).", "✓ Abrindo a página no navegador vivo…")
             }
         }
         "browse_read" -> {
 
             val browser = liveBrowser
-                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Navegador e tente de novo.")
+                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Web e tente de novo.")
             if (!browser.hasPage) {
                 return fail("Nenhuma página aberta no navegador vivo ainda. Use browse_open com uma URL primeiro.")
             }
             val page = browser.readPage()
-                ?: return fail("O navegador não respondeu à leitura. A página pode estar travada — tente de novo ou assuma o controle na aba Navegador.")
+                ?: return fail("O navegador não respondeu à leitura. A página pode estar travada — tente de novo ou assuma o controle na aba Web.")
             val clickables = browser.listClickables()
             val text = buildString {
                 append("Página: ${page.title.ifBlank { page.url }}\n")
@@ -233,11 +233,11 @@ class ToolExecutor(
         }
         "browse_tap" -> {
             if (isBrowserUserControlled()) {
-                return fail("O usuário assumiu o controle do navegador vivo. Avise-o disso e espere ele devolver o controle à IA na aba Navegador.")
+                return fail("O usuário assumiu o controle do navegador vivo. Avise-o disso e espere ele devolver o controle à IA na aba Web.")
             }
 
             val browser = liveBrowser
-                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Navegador e tente de novo.")
+                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Web e tente de novo.")
             if (!browser.hasPage) {
                 return fail("Nenhuma página aberta no navegador vivo ainda. Use browse_open com uma URL primeiro.")
             }
@@ -254,11 +254,11 @@ class ToolExecutor(
         }
         "browse_type" -> {
             if (isBrowserUserControlled()) {
-                return fail("O usuário assumiu o controle do navegador vivo. Avise-o disso e espere ele devolver o controle à IA na aba Navegador.")
+                return fail("O usuário assumiu o controle do navegador vivo. Avise-o disso e espere ele devolver o controle à IA na aba Web.")
             }
 
             val browser = liveBrowser
-                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Navegador e tente de novo.")
+                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Web e tente de novo.")
             if (!browser.hasPage) {
                 return fail("Nenhuma página aberta no navegador vivo ainda. Use browse_open com uma URL primeiro.")
             }
@@ -276,11 +276,11 @@ class ToolExecutor(
         }
         "browse_navigate" -> {
             if (isBrowserUserControlled()) {
-                return fail("O usuário assumiu o controle do navegador vivo. Avise-o disso e espere ele devolver o controle à IA na aba Navegador.")
+                return fail("O usuário assumiu o controle do navegador vivo. Avise-o disso e espere ele devolver o controle à IA na aba Web.")
             }
 
             val browser = liveBrowser
-                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Navegador e tente de novo.")
+                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Web e tente de novo.")
             val url = call.stringArg("url")
                 ?: return fail("Ferramenta \"browse_navigate\" sem a URL.")
             val normalized = WebUrl.normalize(url)

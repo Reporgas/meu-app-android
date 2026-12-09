@@ -78,7 +78,7 @@ object ToolCatalog {
         ),
         ToolDef(
             "browse_open",
-            "Abrir um link no navegador vivo do Synapse (aba Navegador).",
+            "Abrir um link no navegador vivo do Synapse (aba Web).",
             listOf("url")
         ),
         ToolDef(
@@ -129,7 +129,7 @@ object ToolCatalog {
         append("hour vai de 0 a 23, minute de 0 a 59, minutesFromNow é maior que 0; ")
         append("web_search, fetch_page e open_in_browser usam só URLs que o usuário pediu ou que a busca devolveu — nunca invente uma URL; ")
         append("browse_tap e browse_type só funcionam numa página já aberta com browse_open, e o índice vem da lista de elementos clicáveis; ")
-        append("login, CAPTCHA e sites com proteção anti-robô travam o navegador vivo — nesse caso avise o usuário e peça para ele assumir o controle na aba Navegador, em vez de fingir que conseguiu; ")
+        append("login, CAPTCHA e sites com proteção anti-robô travam o navegador vivo — nesse caso avise o usuário e peça para ele assumir o controle na aba Web, em vez de fingir que conseguiu; ")
         append("se não precisar de nenhuma ferramenta, responda normalmente, sem bloco tool.")
     }
 }
