@@ -20,7 +20,9 @@ data class ChatMessage(
     /** Display name of the AI model that wrote this reply ("" for user messages). */
     val model: String = "",
     /** Names of the skills auto-activated for this reply (" • "-joined, "" when none). */
-    val skills: String = ""
+    val skills: String = "",
+    /** True when this is an error reply (quota, invalid key, ...): the UI renders it as an error card, not a plain bubble. */
+    val isError: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("role", role)
@@ -28,6 +30,7 @@ data class ChatMessage(
         put("time", time)
         put("model", model)
         put("skills", skills)
+        put("isError", isError)
     }
 
     companion object {
@@ -36,7 +39,8 @@ data class ChatMessage(
             text = obj.optString("text", ""),
             time = obj.optLong("time", 0L),
             model = obj.optString("model", ""),
-            skills = obj.optString("skills", "")
+            skills = obj.optString("skills", ""),
+            isError = obj.optBoolean("isError", false)
         )
     }
 }
