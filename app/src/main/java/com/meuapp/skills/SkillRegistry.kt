@@ -338,6 +338,22 @@ object SkillRegistry {
                 "não entendi bem", "nao entendi bem"
             )
         ),
+        // ---- Agente pessoal ----
+        Skill(
+            slug = "agir-por-gustavo",
+            name = "Agir por Gustavo",
+            description = "Agir como agente pessoal do Gustavo: entender o pedido, montar um plano, executar passo a passo e contar o que foi feito — nunca pagar nada nem mandar mensagem para outra pessoa sem ele aprovar.",
+            category = "Agente",
+            keywords = listOf(
+                "faça por mim", "faca por mim", "faz por mim", "faça isso por mim",
+                "faca isso por mim", "faz isso por mim", "age por mim", "aja por mim",
+                "resolve pra mim", "resolva pra mim", "resolve isso pra mim",
+                "cuida disso", "cuida disso pra mim", "por mim", "em meu nome",
+                "fala com", "fale com", "envia", "envie", "manda uma mensagem",
+                "mande uma mensagem", "manda um e-mail", "mande um e-mail",
+                "faz tudo", "faça tudo", "resolve tudo"
+            )
+        ),
         // ---- Core mode (original; never router-selected) ----
         Skill(
             slug = SKILL_HONEST_FEEDBACK,
