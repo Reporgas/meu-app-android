@@ -61,6 +61,29 @@ class SelfCheckTest {
     }
 
     @Test
+    fun selfClosingXmlTagsPass() {
+        // Regressão do crash "No group 4": tags auto-fechadas com atributos
+        // (ex.: <activity />) não podem derrubar a verificação.
+        val project = projectWith(
+            mapOf(
+                "AndroidManifest.xml" to
+                    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+                    "<manifest package=\"com.teste\">\n" +
+                    "    <application android:label=\"Teste\">\n" +
+                    "        <activity android:name=\".MainActivity\" android:exported=\"true\" />\n" +
+                    "    </application>\n" +
+                    "</manifest>\n",
+                "strings.xml" to
+                    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
+                    "<resources>\n" +
+                    "    <string name=\"app_name\">Teste</string>\n" +
+                    "</resources>\n"
+            )
+        )
+        assertTrue(SelfCheck.check(project).passed)
+    }
+
+    @Test
     fun mismatchedXmlFails() {
         val project = projectWith(
             mapOf("AndroidManifest.xml" to "<manifest><application></manifest>\n")
