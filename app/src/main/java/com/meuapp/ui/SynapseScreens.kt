@@ -81,7 +81,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.text.AnnotatedString
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
