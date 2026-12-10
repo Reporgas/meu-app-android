@@ -3,6 +3,11 @@ package com.meuapp
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.meuapp.actions.AppLauncher
@@ -77,7 +82,13 @@ data class SynapseUiState(
     /** True quando o usuário assumiu o controle do WebView (a IA fica de fora). */
     val browserUserControl: Boolean = false,
     /** Aviso de "sem chave de IA" no chat já foi dispensado pelo usuário. */
-    val keyBannerDismissed: Boolean = false
+    val keyBannerDismissed: Boolean = false,
+    /** Nome do arquivo anexado no chat (v1.5.4), ou null quando não há anexo. */
+    val attachedFileName: String? = null,
+    /** Tamanho do arquivo anexado, em bytes (0 quando não há anexo). */
+    val attachedFileSizeBytes: Long = 0,
+    /** Aviso do anexo (tipo não aceito, arquivo grande, erro de leitura) ou null. */
+    val attachmentNotice: String? = null
 )
 
 class SynapseViewModel(application: Application) : AndroidViewModel(application) {
@@ -112,6 +123,166 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
     /** Skills auto-activated for the current AI turn (shown under each reply). */
     private var currentTurnSkills: List<Skill> = emptyList()
+
+    /** Arquivo anexado no chat, só na memória (v1.5.4): nunca vai para o MemoryStore. */
+    private data class AttachedFile(val name: String, val content: String)
+
+    /** Anexo aguardando envio: vale para UMA mensagem; some ao enviar ou ao remover. */
+    private var pendingAttachment: AttachedFile? = null
+
+    /**
+     * Lê um arquivo escolhido no seletor do Android e deixa pronto para
+     * ir junto com a próxima mensagem. Tipos aceitos: .kt, .java, .kts,
+     * .txt, .md, .json, .xml, .gradle, .properties. Máximo 2 MB.
+     * Tipo não aceito ou arquivo grande demais: avisa em português e
+     * não anexa nada. O seletor (GetContent) não precisa de permissão
+     * nova — o Android libera a leitura só daquele arquivo.
+     */
+    fun attachFile(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val supported = ".kt, .java, .kts, .txt, .md, .json, .xml, .gradle, .properties"
+            val fail: (String) -> Unit = { notice ->
+                pendingAttachment = null
+                _state.update {
+                    it.copy(
+                        attachedFileName = null,
+                        attachedFileSizeBytes = 0,
+                        attachmentNotice = notice
+                    )
+                }
+            }
+            val (name, sizeBytes) = try {
+                fileNameAndSize(uri)
+            } catch (_: Exception) {
+                fail("Não consegui ler esse arquivo. Tente de novo ou escolha outro arquivo.")
+                return@launch
+            }
+            val extension = name.substringAfterLast('.', "").lowercase()
+            if (extension !in ProjectContext.ATTACHMENT_EXTENSIONS) {
+                fail("Tipo de arquivo não suportado. Tipos aceitos: $supported.")
+                return@launch
+            }
+            if (sizeBytes > ProjectContext.MAX_ATTACHMENT_BYTES) {
+                fail("Arquivo muito grande: o máximo é 2 MB. Escolha um arquivo menor ou mande só o trecho que precisa.")
+                return@launch
+            }
+            val bytes = try {
+                getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            } catch (_: Exception) {
+                null
+            } ?: run {
+                fail("Não consegui ler esse arquivo. Tente de novo ou escolha outro arquivo.")
+                return@launch
+            }
+            if (bytes.size > ProjectContext.MAX_ATTACHMENT_BYTES) {
+                fail("Arquivo muito grande: o máximo é 2 MB. Escolha um arquivo menor ou mande só o trecho que precisa.")
+                return@launch
+            }
+            val content = String(bytes, Charsets.UTF_8)
+            pendingAttachment = AttachedFile(name, content)
+            _state.update {
+                it.copy(
+                    attachedFileName = name,
+                    attachedFileSizeBytes = bytes.size.toLong(),
+                    attachmentNotice = null
+                )
+            }
+        }
+    }
+
+    /** Nome e tamanho de um arquivo do seletor, ou o nome da Uri quando não há coluna. */
+    private fun fileNameAndSize(uri: Uri): Pair<String, Long> {
+        val fallback = uri.lastPathSegment?.substringAfterLast('/') ?: "arquivo"
+        getApplication<Application>().contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst()) return Pair(fallback, 0)
+            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+            val name = if (nameIndex >= 0) cursor.getString(nameIndex) ?: fallback else fallback
+            val size = if (sizeIndex >= 0) cursor.getLong(sizeIndex) else 0L
+            return Pair(name, size)
+        }
+        return Pair(fallback, 0)
+    }
+
+    /** Remove o anexo antes de enviar (o X do chip na tela do chat). */
+    fun removeAttachment() {
+        pendingAttachment = null
+        _state.update { it.copy(attachedFileName = null, attachedFileSizeBytes = 0, attachmentNotice = null) }
+    }
+
+    /** Carimbo de data/hora para o nome do TXT: 20261209-2130. */
+    private fun txtStamp(): String =
+        SimpleDateFormat("yyyyMMdd-HHmm", Locale("pt", "BR")).format(Date())
+
+    /**
+     * "Salvar como TXT" de uma resposta da IA (v1.5.4): grava o texto
+     * num arquivo .txt de verdade no celular e abre a tela de envio
+     * do Android (WhatsApp etc.) com o arquivo anexado. Nome:
+     * synapse-resposta-AAAAMMDD-HHmm.txt.
+     */
+    fun shareAsTxt(text: String) {
+        if (text.isBlank()) return
+        shareTxtFile("synapse-resposta-${txtStamp()}.txt", text)
+    }
+
+    /**
+     * "Criar TXT" do projeto gerado (v1.5.4): junta todos os arquivos
+     * do projeto num só .txt, com o nome de cada arquivo antes do
+     * conteúdo dele, e abre a tela de envio do Android.
+     */
+    fun shareProjectAsTxt() {
+        val project = _state.value.generatedProject ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val out = StringBuilder()
+            out.append("Projeto ${project.appName} — gerado pelo Synapse\n\n")
+            for (path in project.files) {
+                val content = runCatching { File(project.directory, path).readText() }.getOrNull()
+                    ?: continue
+                out.append("===== ARQUIVO: $path =====\n$content\n\n")
+            }
+            val safeName = project.appName.lowercase()
+                .replace(Regex("[^a-z0-9_-]"), "-")
+                .ifBlank { "app" }
+            shareTxtFile("synapse-projeto-$safeName-${txtStamp()}.txt", out.toString())
+        }
+    }
+
+    /**
+     * Grava o conteúdo num .txt em cache/txt e abre a tela de envio
+     * com o arquivo via FileProvider. Se o arquivo não puder ser
+     * criado ou enviado, manda o texto direto pela mesma tela de
+     * envio — o Gustavo sempre consegue mandar, com ou sem arquivo.
+     */
+    private fun shareTxtFile(fileName: String, content: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val uri: Uri? = runCatching {
+                val dir = File(app.cacheDir, "txt").apply { mkdirs() }
+                val file = File(dir, fileName).apply { writeText(content) }
+                FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+            }.getOrNull()
+            val intent = if (uri != null) {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, fileName)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            } else {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, content)
+                    putExtra(Intent.EXTRA_SUBJECT, fileName)
+                }
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching {
+                app.startActivity(Intent.createChooser(intent, "Enviar TXT"))
+            }.onFailure {
+                addSynapseMessage("Não consegui abrir a tela de envio. O arquivo $fileName foi salvo no celular — tente de novo.")
+            }
+        }
+    }
 
     init {
         liveBrowser.onUrlChanged = { url -> _state.update { it.copy(browserUrl = url) } }
@@ -275,8 +446,29 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         val text = rawText.trim()
         if (text.isEmpty() || _state.value.isSending) return
         viewModelScope.launch {
-            addMessage(ChatMessage("user", text))
+            // Anexo vale para UMA mensagem: pega agora e limpa na hora —
+            // o conteúdo do arquivo nunca vai para o MemoryStore, só o
+            // nome dele aparece no balão do usuário.
+            val attachment = pendingAttachment
+            pendingAttachment = null
+            _state.update {
+                it.copy(attachedFileName = null, attachedFileSizeBytes = 0, attachmentNotice = null)
+            }
+            val displayText = if (attachment == null) text
+            else "$text\n[Arquivo anexado: ${attachment.name}]"
+            addMessage(ChatMessage("user", displayText))
             _state.update { it.copy(isSending = true) }
+            val attachmentBlock = if (attachment == null) {
+                ""
+            } else {
+                ProjectContext.attachmentBlock(attachment.name, attachment.content)
+            }
+            if (attachment != null && attachment.content.length > ProjectContext.MAX_ATTACHMENT_CHARS) {
+                addSynapseMessage(
+                    "O arquivo ${attachment.name} era grande demais e foi cortado (começo e fim enviados, meio cortado). " +
+                        "Se precisar do meio, mande o arquivo em partes menores."
+                )
+            }
 
             // Local commands run first — they work with or without an AI key.
             val parts = CommandParser.splitChained(text)
@@ -312,6 +504,12 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             }
 
             if (replies.isNotEmpty()) {
+                if (attachment != null) {
+                    replies.add(
+                        "O arquivo ${attachment.name} foi anexado, mas esse pedido foi executado no celular sem a IA. " +
+                            "Mande o arquivo junto com uma pergunta para a IA usar o conteúdo dele."
+                    )
+                }
                 addSynapseMessage(replies.joinToString("\n"))
                 _state.update { it.copy(isSending = false) }
                 return@launch
@@ -337,7 +535,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
             // Research mode: up to 3 sequential passes (split -> answer -> synthesize).
             if (AiRouter.isResearchTask(text)) {
-                if (runResearchMode(model, apiKey, provider, text, skillSystem)) {
+                if (runResearchMode(model, apiKey, provider, text, skillSystem, attachmentBlock)) {
                     _state.update { it.copy(isSending = false) }
                     return@launch
                 }
@@ -346,7 +544,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
             // Multi-step mode: plan -> act -> observe -> summary.
             if (AiRouter.isMultiStepRequest(text)) {
-                if (runPlanMode(model, apiKey, provider, text, skillSystem)) {
+                if (runPlanMode(model, apiKey, provider, text, skillSystem, attachmentBlock)) {
                     _state.update { it.copy(isSending = false) }
                     return@launch
                 }
@@ -354,7 +552,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             }
 
             // Normal chat, with the tool-calling loop.
-            runChatWithTools(model, apiKey, provider, skillSystem)
+            runChatWithTools(model, apiKey, provider, skillSystem, attachmentBlock)
             _state.update { it.copy(isSending = false) }
         }
     }
@@ -508,10 +706,12 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         model: AiModel,
         apiKey: String,
         provider: AiProvider,
-        skillSystem: SkillSystem
+        skillSystem: SkillSystem,
+        attachmentBlock: String = ""
     ) {
         val extraSystem = skillSystem.base + "\n\n" + skillSystem.tools +
-            projectContextBlock(memory.messages.lastOrNull { it.role == "user" }?.text.orEmpty())
+            projectContextBlock(memory.messages.lastOrNull { it.role == "user" }?.text.orEmpty()) +
+            attachmentBlock
         // The model that actually answers (may be the free fallback after a 429).
         var answering = ResolvedModel(model, apiKey, provider)
         val (firstResolved, first) = chatWithFallback(
@@ -590,9 +790,10 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         apiKey: String,
         provider: AiProvider,
         userText: String,
-        skillSystem: SkillSystem
+        skillSystem: SkillSystem,
+        attachmentBlock: String = ""
     ): Boolean {
-        val planInstruction = projectContextBlock(userText) + "\n\n" +
+        val planInstruction = projectContextBlock(userText) + attachmentBlock + "\n\n" +
             "PLANO: responda SOMENTE com um plano numerado de no máximo 6 passos " +
             "para cumprir o pedido do usuário. Cada passo é uma chamada de ferramenta no formato " +
             "```tool {\"name\": \"...\", \"args\": {...}}``` (uma por passo) ou uma frase curta. " +
@@ -671,7 +872,8 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         apiKey: String,
         provider: AiProvider,
         userText: String,
-        skillSystem: SkillSystem
+        skillSystem: SkillSystem,
+        attachmentBlock: String = ""
     ): Boolean {
         addSynapseMessage("Pesquisando (passo 1/3)…")
         val (splitResolved, splitResult) = chatWithFallback(
@@ -710,7 +912,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                         webContext
                 )
             ),
-            memory.facts, skillSystem.base
+            memory.facts, skillSystem.base + attachmentBlock
         )
         val answers = answerResult.getOrNull()
         if (answers == null) {
@@ -727,7 +929,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                         "Pergunta original: \"$userText\"\n\nRespostas:\n$answers"
                 )
             ),
-            memory.facts, skillSystem.base
+            memory.facts, skillSystem.base + attachmentBlock
         )
         val final = synthesisResult.getOrNull()
         if (final == null) {
