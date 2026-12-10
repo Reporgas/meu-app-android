@@ -129,7 +129,7 @@ object DuckDuckGoParser {
         return links.take(maxResults).mapIndexed { index, match ->
             val rawHref = HtmlText.decodeEntities(match.groupValues[1])
             val url = unwrap(rawHref)
-            val title = HtmlText.toText(match.groupValues[1], 200).ifBlank { url }
+            val title = HtmlText.toText(match.groupValues[2], 200).ifBlank { url }
             val snippet = snippets.getOrNull(index).orEmpty()
             WebSearchResult(title, url, snippet)
         }.filter { it.url.isNotBlank() }
