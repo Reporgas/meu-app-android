@@ -186,3 +186,11 @@ Quando um build falhar ou um bug aparecer:
 ### 40. Indicador de digitação tem que respeitar o streaming
 - O `if (isAiTyping)` puro do snippet mostraria a bolha de "digitando" por cima do placeholder que já está crescendo com o texto parcial. Na v1.6.0 o item usa `showTyping` (isSending E última mensagem sem texto crescendo), como antes.
 - Regra: **typing indicator usa showTyping, nunca isSending sozinho**.
+
+### 41. Ícone Icons.Filled.X precisa do import do ícone
+- Build #164 (v1.6.0): `Unresolved reference 'Chat'` em SynapseScreens.kt:408. `Icons.Filled.Chat` sem `import androidx.compose.material.icons.filled.Chat` não resolve, mesmo com material-icons-extended nas dependências.
+- Regra: **todo ícone `Icons.Filled.X`/`Icons.Default.X` precisa do seu import `androidx.compose.material.icons.filled.X`**.
+
+### 42. ColumnScope/RowScope/BoxScope em tipo de lambda precisa do import
+- Build #164 (v1.6.0): 6x `Unresolved reference 'ColumnScope'` por um único import faltando — declaração + 5 call sites de SettingsSection.
+- Regra: **ao usar Scope como receiver de lambda, importar o Scope; um import faltando quebra vários pontos**.
