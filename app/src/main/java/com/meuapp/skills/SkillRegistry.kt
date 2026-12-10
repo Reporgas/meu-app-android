@@ -338,6 +338,18 @@ object SkillRegistry {
                 "não entendi bem", "nao entendi bem"
             )
         ),
+        // ---- Não repetir erros ----
+        Skill(
+            slug = "nao-repetir-erros",
+            name = "Não Repetir Erros",
+            description = "Memória de todos os erros que já quebraram o Synapse: aspas dentro de string Kotlin, campo novo sem atualizar os usos, modelo pago com chave grátis, slug inexistente. Ler antes de escrever código e conferir antes de entregar.",
+            category = "Código",
+            keywords = listOf(
+                "erro", "erros", "não repita", "nao repita", "não cometer", "compilação",
+                "compilacao", "build falhou", "não compila", "nao compila", "aspas",
+                "quebrou", "quebrou o build"
+            )
+        ),
         // ---- Agente pessoal ----
         Skill(
             slug = "agir-por-gustavo",
