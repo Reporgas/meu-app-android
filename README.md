@@ -1,6 +1,13 @@
-# Synapse v2.6.0
+# Synapse v2.6.1
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+
+## O que mudou na v2.6.1 — Copiar mensagens e código no chat (v1.6.1)
+
+- **Copiar mensagem**: o texto da bolha agora é selecionável (SelectionContainer) e o toque longo na bolha copia a mensagem inteira (usuário e Synapse) com Toast "Mensagem copiada". O cartão de erro e a prévia de "Atividade recente" na Home também são selecionáveis e copiáveis por toque longo.
+- **Copiar código**: blocos cercados por ``` nas respostas da IA são renderizados separados, com fundo próprio, fonte monospace e botão "Copiar" no topo do bloco, que copia só aquele código (Toast "Código copiado"). O toque longo na bolha continua copiando a mensagem inteira. Mensagens sem código não mudam.
+- **"Salvar como TXT" corrigido**: o chooser de envio não abria porque o FLAG_ACTIVITY_NEW_TASK estava só no intent interno — o createChooser cria um intent novo sem as flags, e o startActivity a partir do Application lançava AndroidRuntimeException (o arquivo já era salvo, por isso a mensagem dizia que foi salvo). A flag agora vai no intent do chooser, e a falha é registrada no log.
+- **Versão**: Synapse 1.6.1 (versionCode 19).
 
 ## O que mudou na v2.6.0 — Caminho A: Design System + Chat + Ajustes + Web + Criar + Home + Apps + Barra (v1.6.0)
 
