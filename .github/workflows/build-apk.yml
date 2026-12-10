@@ -29,9 +29,20 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
+      - name: Run Unit Tests
+        run: gradle testDebugUnitTest --stacktrace
+
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: synapse-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 30
+
+      - name: Upload Test Report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-report
+          path: app/build/reports/tests/testDebugUnitTest/
+          retention-days: 7
