@@ -73,7 +73,9 @@ data class SynapseUiState(
     val realMode: Boolean = true,
     /** Automatic skill activation: the router picks skills per request. Default ON. */
     val autoSkills: Boolean = true,
-    /** Full skill catalog (27 skills) for the read-only Skills screen. */
+    /** Tema escuro (v1.5.5). Default ON — o tema de sempre do app. */
+    val darkTheme: Boolean = true,
+    /** Full skill catalog (28 skills) for the read-only Skills screen. */
     val skills: List<Skill> = emptyList(),
     /** URL atual do navegador vivo (aba Web). */
     val browserUrl: String = "",
@@ -293,12 +295,12 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 listOf(
                     ChatMessage(
                         "synapse",
-                        "Olá! Eu sou o Synapse. Minha prioridade é abrir apps e executar ações para você — é só me pedir, por exemplo: \"abre o WhatsApp\".\n\n" +
+                        "Olá! Eu sou o Synapse v1.5.5. Minha prioridade é abrir apps e executar ações para você — é só me pedir, por exemplo: \"abre o WhatsApp\".\n\n" +
                             "Também faço alarme, lembrete e ligação (a ligação eu sempre confirmo com você antes). " +
                             "Para conversar com a IA, configure uma chave em Ajustes: a da NVIDIA (grátis, em build.nvidia.com, libera o Nemotron 3 Ultra, o melhor gratuito para código, com 1M de contexto), a do Gemini (grátis, no Google AI Studio) ou a do OpenRouter (uma só chave libera Claude, GPT, Nemotron, Muse Ember e mais — os modelos grátis não precisam de cartão). " +
                             "No modo Automático eu escolho a melhor IA para cada pedido: código vai para o melhor modelo de código, pergunta rápida vai para um modelo rápido. " +
                             "Quando você pede, eu uso ferramentas (abrir apps, lembretes, rascunho de app), monto um plano para pedidos com vários passos e pesquiso em até 3 passos quando a pergunta precisa de mais profundidade. " +
-                            "Tenho 27 skills que ativam sozinhas conforme o pedido — teste, depuração, revisão de código, estratégia, pesquisa — e a nova skill 'Agir por Gustavo': quando você pede 'faz isso por mim', eu monto um plano, executo passo a passo e conto o que foi feito — e nunca pago nada nem mando mensagem para outra pessoa sem você aprovar. O Modo Real continua ligado: falo direto, sem bajulação, e digo quando uma ideia está errada. " +
+                            "Tenho 28 skills que ativam sozinhas conforme o pedido — teste, depuração, revisão de código, estratégia, pesquisa — e a nova skill 'Agir por Gustavo': quando você pede 'faz isso por mim', eu monto um plano, executo passo a passo e conto o que foi feito — e nunca pago nada nem mando mensagem para outra pessoa sem você aprovar. O Modo Real continua ligado: falo direto, sem bajulação, e digo quando uma ideia está errada. " +
                             "E agora também uso a web: peça \"pesquise...\" ou cole um link que eu busco e leio a página para resumir. Na aba Web tem um navegador vivo (protótipo): eu leio a página e toco em botões por você, mas login e CAPTCHA travam — aí você assume o controle na hora. " +
                             "Sem chave, eu continuo funcionando para comandos e ações no celular."
                     )
@@ -316,6 +318,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                     neonUrl = settings.neonDatabaseUrl,
                     realMode = settings.realMode,
                     autoSkills = settings.autoSkills,
+                    darkTheme = settings.darkTheme,
                     skills = SkillRegistry.all
                 )
             }
@@ -333,6 +336,12 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
     fun setAutoSkills(on: Boolean) {
         settings.autoSkills = on
         _state.update { it.copy(autoSkills = on) }
+    }
+
+    /** Tema escuro (v1.5.5). Ligado = tema escuro de sempre; desligado = tema claro. */
+    fun setDarkTheme(on: Boolean) {
+        settings.darkTheme = on
+        _state.update { it.copy(darkTheme = on) }
     }
 
     /** Dispensa o aviso de "sem chave de IA" no topo do chat. */
