@@ -20,7 +20,7 @@ class GeminiProvider : AiProvider {
         facts: List<String>,
         apiKey: String,
         extraSystem: String,
-        onPartial: (String) -> Unit = {}
+        onPartial: (String) -> Unit
     ): Result<String> {
         val userText = messages.lastOrNull { it.role == "user" }?.text.orEmpty()
         val history = messages.dropLast(1)

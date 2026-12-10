@@ -31,7 +31,7 @@ class OpenRouterProvider : AiProvider {
         facts: List<String>,
         apiKey: String,
         extraSystem: String,
-        onPartial: (String) -> Unit = {}
+        onPartial: (String) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val url = URL("https://openrouter.ai/api/v1/chat/completions")
