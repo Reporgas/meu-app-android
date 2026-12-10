@@ -1,6 +1,13 @@
-# Synapse v2.5.4
+# Synapse v2.5.5
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+
+## O que mudou na v2.5.5 — Alarmes e lembretes disparam de verdade (v1.5.7)
+
+- **Permissão de alarme exato pedida na hora**: antes, sem a permissão o app caía silenciosamente para o alarme impreciso e o aviso podia não tocar. Agora o `PhoneActions` abre a tela de concessão (`ACTION_REQUEST_SCHEDULE_EXACT_ALARM`) na primeira vez; depois de conceder, o alarme usa `setExactAndAllowWhileIdle`.
+- **Sobrevive a reiniciar o celular**: cada alarme/lembrete do Synapse é salvo no `ReminderStore` (SharedPreferences) e o novo `BootReceiver` reagenda tudo no boot. Alarmes do app de Relógio não precisam disso — o próprio Relógio sobrevive ao boot.
+- **Isenção de otimização de bateria**: na primeira criação de alarme/lembrete o app pede a isenção (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), para o HyperOS/MIUI não matar o alarme em repouso. Em aparelho sem essa tela, segue sem ela.
+- **App de Relógio encontrável no Android 11+**: o `<queries>` do manifesto agora declara `ACTION_SET_ALARM`, então o `resolveActivity()` acha o Relógio quando ele existe.
 
 ## O que mudou na v2.5.4 — Corrige os 2 testes que o CI da v1.5.5 expôs (v1.5.6)
 
@@ -151,6 +158,6 @@ A inteligência dos modelos fica no servidor deles, não no APK — então a v2.
 
 Toda vez que algo é enviado para a branch `main`, o GitHub Actions compila o APK de depuração e o disponibiliza em Actions → Artifacts (`synapse-debug-apk`).
 
-- App: **Synapse 1.5.6** (versionCode 14)
+- App: **Synapse 1.5.7** (versionCode 15)
 - Pacote: `com.meuapp`
 - minSdk 24, compileSdk 34, targetSdk 34
