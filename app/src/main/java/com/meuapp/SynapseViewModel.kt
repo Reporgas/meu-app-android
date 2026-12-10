@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.core.content.FileProvider
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -288,9 +289,20 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Causa do bug (v1.6.1): o FLAG_ACTIVITY_NEW_TASK estava só
+            // no intent interno, mas o startActivity recebe o intent do
+            // CHOOSER — e o createChooser cria um intent NOVO, sem as
+            // flags do interno. Sem NEW_TASK no chooser, o startActivity
+            // a partir do Application lança AndroidRuntimeException e o
+            // runCatching mostrava "Não consegui abrir a tela de envio",
+            // mesmo com o arquivo já salvo. A flag tem que ir no chooser.
+            val chooser = Intent.createChooser(intent, "Enviar TXT").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             runCatching {
-                app.startActivity(Intent.createChooser(intent, "Enviar TXT"))
-            }.onFailure {
+                app.startActivity(chooser)
+            }.onFailure { e ->
+                Log.e("Synapse", "Falha ao abrir a tela de envio do TXT", e)
                 addSynapseMessage("Não consegui abrir a tela de envio. O arquivo $fileName foi salvo no celular — tente de novo.")
             }
         }
