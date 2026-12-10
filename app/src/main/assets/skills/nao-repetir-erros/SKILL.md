@@ -118,3 +118,19 @@ Quando um build falhar ou um bug aparecer:
 ### 21. Título do resultado de busca pegando o href em vez do texto do link
 - O `DuckDuckGoParser` usava `match.groupValues[1]` (o `href`, que é o redirecionador `/l/?uddg=...`) como título, quando o texto do link está em `groupValues[2]`. O teste `parseFindsTitleUrlAndSnippet` falhava no build #132: esperado "Tênis Bard", veio a URL de redirecionamento. A URL estava certa (o `unwrap` funcionava).
 - Regra: **em regex com 2 grupos, conferir qual grupo é href e qual é texto** — `groupValues[1]` é o primeiro grupo capturado, não "o conteúdo da tag".
+
+### 22. Alarme exato sem permissão caindo silenciosamente para impreciso
+- O `PhoneActions` calculava `canExact` e, sem permissão, usava `setAndAllowWhileIdle` sem avisar — o alarme podia não tocar na hora e ninguém sabia por quê. Corrigido na v1.5.7 com `ensureExactAlarmPermission()`, que abre a tela de concessão no Android 12+.
+- Regra: **sem `canScheduleExactAlarms()`, abrir a tela de concessão, nunca só cair para o fallback em silêncio**.
+
+### 23. Alarme/lembrete morrendo ao reiniciar o celular
+- O `AlarmManager` não restaura alarmes após reboot. Nada era persistido. Corrigido na v1.5.7: `ReminderStore` salva tudo em SharedPreferences e `BootReceiver` reagenda no boot (com `RECEIVE_BOOT_COMPLETED` no manifesto).
+- Regra: **todo alarme do AlarmManager precisa ser persistido e reagendado no boot**.
+
+### 24. Otimização de bateria matando o alarme em repouso
+- HyperOS/MIUI pode segurar o alarme se o app estiver com otimização de bateria. Não havia nenhuma checagem no projeto. Corrigido na v1.5.7 pedindo a isenção (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) na criação de alarme/lembrete, em try/catch.
+- Regra: **pedir isenção de bateria antes de agendar alarme exato**; a tela pode não existir em alguns aparelhos — try/catch.
+
+### 25. `<queries>` sem SET_ALARM — Relógio invisível no Android 11+
+- O manifesto só declarava MAIN/LAUNCHER, então `resolveActivity()` para `ACTION_SET_ALARM` sempre retornava null e a rota do Relógio nunca executava. Corrigido na v1.5.7 declarando o intent `SET_ALARM` no `<queries>`.
+- Regra: **toda intent implícita resolvida em runtime precisa estar no `<queries>`** (package visibility, Android 11+).
