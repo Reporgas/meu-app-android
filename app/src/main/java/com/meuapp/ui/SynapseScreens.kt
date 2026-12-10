@@ -3,9 +3,29 @@ package com.meuapp.ui
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +40,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -62,7 +83,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -91,7 +116,7 @@ fun SynapseApp(viewModel: SynapseViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Synapse • v1.5.6") },
+                title = { Text("Synapse • v1.5.8") },
                 actions = {
                     if (state.tab != Tab.SETTINGS) {
                         IconButton(onClick = { viewModel.setTab(Tab.SETTINGS) }) {
@@ -137,13 +162,27 @@ fun SynapseApp(viewModel: SynapseViewModel) {
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            when (state.tab) {
-                Tab.HOME -> HomeScreen(viewModel)
-                Tab.CHAT -> ChatScreen(viewModel)
-                Tab.APPS -> AppsScreen(viewModel)
-                Tab.CREATE -> CreateScreen(viewModel)
-                Tab.BROWSER -> LiveBrowserScreen(viewModel)
-                Tab.SETTINGS -> SettingsScreen(viewModel)
+            // Transição entre abas: fade + slide curto conforme a direção
+            // (origem < destino entra pela direita; contrário, pela esquerda).
+            AnimatedContent(
+                targetState = state.tab,
+                transitionSpec = {
+                    val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (fadeIn(animationSpec = tween(220)) +
+                        slideInHorizontally(animationSpec = tween(220)) { it / 12 * direction }) togetherWith
+                        fadeOut(animationSpec = tween(150))
+                },
+                label = "tab",
+                modifier = Modifier.fillMaxSize()
+            ) { tab ->
+                when (tab) {
+                    Tab.HOME -> HomeScreen(viewModel)
+                    Tab.CHAT -> ChatScreen(viewModel)
+                    Tab.APPS -> AppsScreen(viewModel)
+                    Tab.CREATE -> CreateScreen(viewModel)
+                    Tab.BROWSER -> LiveBrowserScreen(viewModel)
+                    Tab.SETTINGS -> SettingsScreen(viewModel)
+                }
             }
         }
         // Sensitive action: the call is only placed after the user confirms here.
@@ -450,10 +489,31 @@ private fun formatFileSize(bytes: Long): String {
     return "%.1f MB".format(bytes.toDouble() / (1024 * 1024))
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatScreen(viewModel: SynapseViewModel) {
     val state by viewModel.state.collectAsState()
     var input by remember { mutableStateOf("") }
+    // Micro-feedback da barra de input: borda animada no foco, botão
+    // Enviar com scale ao pressionar e alpha quando desabilitado.
+    var inputFocused by remember { mutableStateOf(false) }
+    val sendInteractionSource = remember { MutableInteractionSource() }
+    val sendPressed by sendInteractionSource.collectIsPressedAsState()
+    val sendScale by animateFloatAsState(
+        targetValue = if (sendPressed) 0.92f else 1f,
+        animationSpec = spring(),
+        label = "sendScale"
+    )
+    val sendEnabled = !state.isSending && input.isNotBlank()
+    val sendAlpha by animateFloatAsState(
+        targetValue = if (sendEnabled) 1f else 0.5f,
+        label = "sendAlpha"
+    )
+    val inputBorderColor by animateColorAsState(
+        targetValue = if (inputFocused) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.outline,
+        label = "inputBorder"
+    )
     val listState = rememberLazyListState()
 
     val callPermissionLauncher = rememberLauncherForActivityResult(
@@ -519,6 +579,11 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
             Spacer(modifier = Modifier.height(8.dp))
         }
         // 3. Mensagens no meio.
+        // O indicador de digitação só aparece enquanto a IA responde E
+        // a última mensagem ainda não é uma resposta com texto crescendo.
+        val lastMessage = state.messages.lastOrNull()
+        val showTyping = state.isSending &&
+            !(lastMessage != null && lastMessage.role == "synapse" && lastMessage.text.isNotBlank())
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
@@ -526,18 +591,28 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
             // Margem generosa no topo e embaixo: nenhum balão fica cortado na borda da tela.
             contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp)
         ) {
-            items(state.messages) { message ->
-                MessageBubble(message) {
-                    if (message.role != "user") viewModel.shareAsTxt(message.text)
+            itemsIndexed(state.messages, key = { index, _ -> index }) { _, message ->
+                AnimatedVisibility(
+                    visible = true,
+                    enter = fadeIn(animationSpec = tween(250)) +
+                        slideInVertically(
+                            initialOffsetY = { it / 4 },
+                            animationSpec = tween(250)
+                        ),
+                    modifier = Modifier.animateItem()
+                ) {
+                    MessageBubble(message) {
+                        if (message.role != "user") viewModel.shareAsTxt(message.text)
+                    }
                 }
             }
-            if (state.isSending) {
-                item {
-                    Text(
-                        "Synapse: pensando…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            item {
+                AnimatedVisibility(
+                    visible = showTyping,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut()
+                ) {
+                    TypingBubble()
                 }
             }
         }
@@ -585,7 +660,7 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
         }
         // 6. Campo de texto fixo embaixo, com o botão de anexo (+) ao lado.
         Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(12.dp).animateContentSize(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -599,15 +674,54 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                 value = input,
                 onValueChange = { input = it },
                 placeholder = { Text("Digite aqui…") },
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f)
+                    .onFocusChanged { inputFocused = it.isFocused }
+                    .border(1.dp, inputBorderColor, RoundedCornerShape(12.dp))
             )
             Button(
                 onClick = {
                     viewModel.sendMessage(input)
                     input = ""
                 },
-                enabled = !state.isSending
+                enabled = sendEnabled,
+                interactionSource = sendInteractionSource,
+                modifier = Modifier.scale(sendScale).alpha(sendAlpha)
             ) { Text("Enviar") }
+        }
+    }
+}
+
+/**
+ * Indicador de digitação: três pontos pulsando com atraso escalonado,
+ * na bolha da IA. Aparece enquanto a IA responde e some quando o texto
+ * parcial começa a crescer.
+ */
+@Composable
+private fun TypingBubble() {
+    val transition = rememberInfiniteTransition(label = "typing")
+    Row(
+        modifier = Modifier.fillMaxWidth(0.8f)
+            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        repeat(3) { index ->
+            val alpha by transition.animateFloat(
+                initialValue = 0.25f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(600, delayMillis = index * 150),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "typingDot$index"
+            )
+            Text(
+                "●",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
+            )
         }
     }
 }
@@ -646,17 +760,32 @@ private fun MessageBubble(message: ChatMessage, onShareTxt: () -> Unit = {}) {
             }
             return@Column
         }
+        // Bolha da IA: surfaceVariant com o canto superior-esquerdo reto;
+        // bolha do usuário: primary com o canto superior-direito reto.
+        // Texto do usuário em onPrimary (o primary âmbar é claro no tema
+        // escuro e escuro no claro — o texto padrão não teria contraste).
+        val bubbleShape = if (isUser) {
+            RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+        } else {
+            RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+        }
         Box(
-            modifier = Modifier.fillMaxWidth(0.88f)
-                .clip(RoundedCornerShape(12.dp))
+            modifier = Modifier.fillMaxWidth(0.8f)
+                .shadow(elevation = 2.dp, shape = bubbleShape)
+                .clip(bubbleShape)
                 .background(
-                    if (isUser) MaterialTheme.colorScheme.surfaceVariant
-                    else MaterialTheme.colorScheme.surface
+                    if (isUser) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceVariant
                 )
                 .padding(12.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    message.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isUser) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurface
+                )
                 if (!isUser && message.model.isNotBlank()) {
                     Text(
                         "— via ${message.model}",
