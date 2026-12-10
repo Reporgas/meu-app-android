@@ -6,8 +6,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -20,6 +20,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,51 +49,97 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.meuapp.SynapseViewModel
+import com.meuapp.ToolLogEntry
 import com.meuapp.Tab
 import com.meuapp.actions.AppLauncher
 import com.meuapp.actions.InstalledApp
@@ -116,47 +163,83 @@ fun SynapseApp(viewModel: SynapseViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Synapse • v1.5.8") },
+                title = {
+                    Column {
+                        Text(
+                            "Synapse",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "v1.6.0",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ),
                 actions = {
                     if (state.tab != Tab.SETTINGS) {
                         IconButton(onClick = { viewModel.setTab(Tab.SETTINGS) }) {
-                            Icon(Icons.Filled.Settings, contentDescription = "Ajustes")
+                            Icon(
+                                Icons.Filled.Settings,
+                                contentDescription = "Ajustes",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             )
         },
         bottomBar = {
-            NavigationBar {
+            // Cores da referência, mas no NavigationBarItem do M3 — a
+            // estrutura da referência (NavItem sem .clickable) não navega.
+            val navItemColors = NavigationBarItemDefaults.colors(
+                selectedIconColor = MaterialTheme.colorScheme.primary,
+                selectedTextColor = MaterialTheme.colorScheme.primary,
+                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                indicatorColor = MaterialTheme.colorScheme.primaryContainer
+            )
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
                 NavigationBarItem(
                     selected = state.tab == Tab.HOME,
                     onClick = { viewModel.setTab(Tab.HOME) },
                     icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                    label = { Text("Início") }
+                    label = { Text("Início", fontWeight = if (state.tab == Tab.HOME) FontWeight.Bold else FontWeight.Normal) },
+                    colors = navItemColors
                 )
                 NavigationBarItem(
                     selected = state.tab == Tab.CHAT,
                     onClick = { viewModel.setTab(Tab.CHAT) },
                     icon = { Icon(Icons.Filled.ChatBubble, contentDescription = null) },
-                    label = { Text("Chat") }
+                    label = { Text("Chat", fontWeight = if (state.tab == Tab.CHAT) FontWeight.Bold else FontWeight.Normal) },
+                    colors = navItemColors
                 )
                 NavigationBarItem(
                     selected = state.tab == Tab.APPS,
                     onClick = { viewModel.setTab(Tab.APPS) },
                     icon = { Icon(Icons.Filled.Apps, contentDescription = null) },
-                    label = { Text("Apps") }
+                    label = { Text("Apps", fontWeight = if (state.tab == Tab.APPS) FontWeight.Bold else FontWeight.Normal) },
+                    colors = navItemColors
                 )
                 NavigationBarItem(
                     selected = state.tab == Tab.CREATE,
                     onClick = { viewModel.setTab(Tab.CREATE) },
                     icon = { Icon(Icons.Filled.Build, contentDescription = null) },
-                    label = { Text("Criar") }
+                    label = { Text("Criar", fontWeight = if (state.tab == Tab.CREATE) FontWeight.Bold else FontWeight.Normal) },
+                    colors = navItemColors
                 )
                 NavigationBarItem(
                     selected = state.tab == Tab.BROWSER,
                     onClick = { viewModel.setTab(Tab.BROWSER) },
                     icon = { Icon(Icons.Filled.Public, contentDescription = null) },
-                    label = { Text("Web") }
+                    label = { Text("Web", fontWeight = if (state.tab == Tab.BROWSER) FontWeight.Bold else FontWeight.Normal) },
+                    colors = navItemColors
                 )
             }
         }
@@ -211,39 +294,86 @@ private fun HomeScreen(viewModel: SynapseViewModel) {
     val state by viewModel.state.collectAsState()
     var showAlarmDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
+    val keysConfigured = listOf(state.hasGeminiKey, state.hasOpenRouterKey, state.hasNvidiaKey).count { it }
+    val activeSkills = if (state.autoSkills) state.skills.size else 0
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant
+        modifier = Modifier.fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.surfaceContainer
+                    )
+                )
             )
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        // Header
+        Column {
+            Text(
+                "Bem-vindo de volta",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "Synapse",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        // Cartão de Status
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Status", style = MaterialTheme.typography.titleMedium)
-                StatusRow("IA NVIDIA (Nemotron)", if (state.hasNvidiaKey) "chave configurada" else "sem chave", state.hasNvidiaKey)
-                StatusRow("IA Gemini", if (state.hasGeminiKey) "chave configurada" else "sem chave", state.hasGeminiKey)
-                StatusRow("IA OpenRouter", if (state.hasOpenRouterKey) "chave configurada" else "sem chave", state.hasOpenRouterKey)
-                StatusRow("Modo Real", if (state.realMode) "ligado" else "desligado", state.realMode)
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.Bolt,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Status do Sistema",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
                 StatusRow(
-                    "Skills automáticas",
-                    if (state.autoSkills) "${state.skills.size} skills ativas" else "desligadas",
-                    state.autoSkills
+                    label = "Chaves de IA",
+                    value = "$keysConfigured de 3 configuradas",
+                    ok = keysConfigured > 0
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                StatusRow(
+                    label = "Modo Real",
+                    value = if (state.realMode) "Ligado" else "Desligado",
+                    ok = state.realMode
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                StatusRow(
+                    label = "Skills ativas",
+                    value = "$activeSkills disponíveis",
+                    ok = activeSkills > 0
                 )
             }
         }
 
         if (!state.hasGeminiKey && !state.hasOpenRouterKey && !state.hasNvidiaKey) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                )
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -263,48 +393,102 @@ private fun HomeScreen(viewModel: SynapseViewModel) {
             }
         }
 
-        Text("Ações rápidas", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Ações rápidas
+        Text(
+            text = "Ações rápidas",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             QuickActionCard(
-                "Abrir app", Icons.Filled.Apps, Modifier.weight(1f)
-            ) { viewModel.setTab(Tab.APPS) }
+                icon = Icons.Filled.Chat,
+                label = "Chat",
+                onClick = { viewModel.setTab(Tab.CHAT) },
+                modifier = Modifier.weight(1f)
+            )
             QuickActionCard(
-                "Alarme", Icons.Filled.Alarm, Modifier.weight(1f)
-            ) { showAlarmDialog = true }
+                icon = Icons.Filled.OpenInNew,
+                label = "Abrir app",
+                onClick = { viewModel.setTab(Tab.APPS) },
+                modifier = Modifier.weight(1f)
+            )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             QuickActionCard(
-                "Lembrete", Icons.Filled.Notifications, Modifier.weight(1f)
-            ) { showReminderDialog = true }
+                icon = Icons.Filled.Alarm,
+                label = "Alarme",
+                onClick = { showAlarmDialog = true },
+                modifier = Modifier.weight(1f)
+            )
             QuickActionCard(
-                "Web", Icons.Filled.Public, Modifier.weight(1f)
-            ) { viewModel.setTab(Tab.BROWSER) }
+                icon = Icons.Filled.Notifications,
+                label = "Lembrete",
+                onClick = { showReminderDialog = true },
+                modifier = Modifier.weight(1f)
+            )
         }
 
-        Text("Atividade recente", style = MaterialTheme.typography.titleMedium)
-        val recent = state.messages.takeLast(3).reversed()
-        if (recent.isEmpty()) {
-            Text(
-                "Nada ainda — peça algo no Chat.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            for (message in recent) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // Atividade recente
+        Text(
+            text = "Atividade recente",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val recent = state.messages.takeLast(3).reversed()
+            if (recent.isEmpty()) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.History,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        if (message.role == "user") "Você" else "Synapse",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "Nenhuma atividade recente",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        message.text.take(160),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    for (message in recent) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                if (message.role == "user") "Você" else "Synapse",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                message.text.take(160),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
                 }
             }
         }
         TextButton(onClick = { viewModel.setTab(Tab.CHAT) }) { Text("Abrir conversa") }
+        Spacer(modifier = Modifier.height(16.dp))
     }
 
     if (showAlarmDialog) {
@@ -326,7 +510,6 @@ private fun HomeScreen(viewModel: SynapseViewModel) {
         )
     }
 }
-
 @Composable
 private fun StatusRow(label: String, value: String, ok: Boolean) {
     Row(
@@ -334,46 +517,67 @@ private fun StatusRow(label: String, value: String, ok: Boolean) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier.size(8.dp).clip(CircleShape)
                     .background(
                         if (ok) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.outlineVariant
                     )
             )
-            Spacer(modifier = Modifier.size(8.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                value,
+                text = value,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }
 }
-
 @Composable
-private fun QuickActionCard(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = modifier.height(88.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        )
+private fun QuickActionCard(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.height(100.dp).clickable(onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(12.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.Start
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(label, style = MaterialTheme.typography.titleSmall)
+            Box(
+                modifier = Modifier.size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
-
 @Composable
 private fun AlarmDialog(onDismiss: () -> Unit, onConfirm: (Int, Int, String) -> Unit) {
     var hour by remember { mutableStateOf("7") }
@@ -492,11 +696,11 @@ private fun formatFileSize(bytes: Long): String {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatScreen(viewModel: SynapseViewModel) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
     var input by remember { mutableStateOf("") }
-    // Micro-feedback da barra de input: borda animada no foco, botão
-    // Enviar com scale ao pressionar e alpha quando desabilitado.
-    var inputFocused by remember { mutableStateOf(false) }
+    // Micro-feedback do botão Enviar: scale ao pressionar e alpha
+    // quando desabilitado (v1.5.8, adaptado para o FilledIconButton).
     val sendInteractionSource = remember { MutableInteractionSource() }
     val sendPressed by sendInteractionSource.collectIsPressedAsState()
     val sendScale by animateFloatAsState(
@@ -508,11 +712,6 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
     val sendAlpha by animateFloatAsState(
         targetValue = if (sendEnabled) 1f else 0.5f,
         label = "sendAlpha"
-    )
-    val inputBorderColor by animateColorAsState(
-        targetValue = if (inputFocused) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.outline,
-        label = "inputBorder"
     )
     val listState = rememberLazyListState()
 
@@ -545,7 +744,7 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
         // 1. Seletor de modelo, compacto, logo abaixo do topo.
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             for ((modelId, label) in ModelCatalog.pickerChips) {
@@ -562,7 +761,7 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
         // 2. Aviso de "sem chave" — pode ser dispensado, não é rodapé fixo.
         if (!state.hasGeminiKey && !state.hasOpenRouterKey && !state.hasNvidiaKey && !state.keyBannerDismissed) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -584,42 +783,54 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
         val lastMessage = state.messages.lastOrNull()
         val showTyping = state.isSending &&
             !(lastMessage != null && lastMessage.role == "synapse" && lastMessage.text.isNotBlank())
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            // Margem generosa no topo e embaixo: nenhum balão fica cortado na borda da tela.
-            contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp)
-        ) {
-            itemsIndexed(state.messages, key = { index, _ -> index }) { _, message ->
-                AnimatedVisibility(
-                    visible = true,
-                    enter = fadeIn(animationSpec = tween(250)) +
-                        slideInVertically(
-                            initialOffsetY = { it / 4 },
-                            animationSpec = tween(250)
-                        ),
-                    modifier = Modifier.animateItem()
-                ) {
-                    MessageBubble(message) {
-                        if (message.role != "user") viewModel.shareAsTxt(message.text)
+        // Estado vazio (v1.6.0): sem mensagens e sem resposta em curso,
+        // mostra o convite centralizado. A lista começa vazia de verdade —
+        // o ViewModel não injeta mais a mensagem de boas-vindas.
+        if (state.messages.isEmpty() && !state.isSending) {
+            EmptyChatState(modifier = Modifier.weight(1f))
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
+            ) {
+                itemsIndexed(state.messages, key = { index, _ -> index }) { _, message ->
+                    AnimatedVisibility(
+                        visible = true,
+                        enter = fadeIn(animationSpec = tween(250)) +
+                            slideInVertically(
+                                initialOffsetY = { it / 4 },
+                                animationSpec = tween(250)
+                            ),
+                        modifier = Modifier.animateItem()
+                    ) {
+                        MessageBubble(message) {
+                            if (message.role != "user") viewModel.shareAsTxt(message.text)
+                        }
                     }
                 }
-            }
-            item {
-                AnimatedVisibility(
-                    visible = showTyping,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut()
-                ) {
-                    TypingBubble()
+                // O indicador só aparece enquanto a IA responde E a última
+                // mensagem ainda não é uma resposta com texto crescendo
+                // (streaming): com `isSending` puro, a bolha de "digitando"
+                // ficaria sobreposta ao placeholder que já está crescendo.
+                if (showTyping) {
+                    item {
+                        AnimatedVisibility(
+                            visible = true,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut()
+                        ) {
+                            TypingBubble()
+                        }
+                    }
                 }
             }
         }
         // 4. Ações rápidas logo acima do campo de texto.
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             OutlinedButton(onClick = { viewModel.setTab(Tab.APPS) }) { Text("Abrir app") }
@@ -635,7 +846,7 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
         val attachedName = state.attachedFileName
         if (attachedName != null) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -658,36 +869,78 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
             )
         }
-        // 6. Campo de texto fixo embaixo, com o botão de anexo (+) ao lado.
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp).animateContentSize(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // Console de Execução (v1.6.0): log real das ferramentas da
+        // última mensagem, colapsável, logo acima do input.
+        if (state.toolLog.isNotEmpty()) {
+            ToolConsole(log = state.toolLog)
+        }
+        // 6. Campo de texto em pílula embaixo, com o botão de anexo (+)
+        // dentro do campo e o Enviar circular à direita.
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            IconButton(
-                onClick = { attachLauncher.launch("*/*") },
-                enabled = !state.isSending
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+                    .animateContentSize(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Bottom
             ) {
-                Icon(Icons.Filled.AttachFile, contentDescription = "Anexar arquivo")
+                // Anexo real (v1.5.4, GetContent): o botão é o "+" da
+                // referência, mas abre o seletor de arquivos de verdade.
+                IconButton(
+                    onClick = { attachLauncher.launch("*/*") },
+                    enabled = !state.isSending,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = "Anexar arquivo")
+                }
+                TextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    placeholder = { Text("Digite aqui...") },
+                    shape = RoundedCornerShape(28.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        disabledContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                        cursorColor = MaterialTheme.colorScheme.primary,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    maxLines = 5,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            if (input.isNotBlank() && !state.isSending) {
+                                viewModel.sendMessage(input)
+                                input = ""
+                            }
+                            focusManager.clearFocus()
+                        }
+                    ),
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                )
+                FilledIconButton(
+                    onClick = {
+                        viewModel.sendMessage(input)
+                        input = ""
+                        focusManager.clearFocus()
+                    },
+                    enabled = sendEnabled,
+                    interactionSource = sendInteractionSource,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier.size(48.dp).scale(sendScale).alpha(sendAlpha)
+                ) {
+                    Icon(Icons.Filled.Send, contentDescription = "Enviar")
+                }
             }
-            TextField(
-                value = input,
-                onValueChange = { input = it },
-                placeholder = { Text("Digite aqui…") },
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f)
-                    .onFocusChanged { inputFocused = it.isFocused }
-                    .border(1.dp, inputBorderColor, RoundedCornerShape(12.dp))
-            )
-            Button(
-                onClick = {
-                    viewModel.sendMessage(input)
-                    input = ""
-                },
-                enabled = sendEnabled,
-                interactionSource = sendInteractionSource,
-                modifier = Modifier.scale(sendScale).alpha(sendAlpha)
-            ) { Text("Enviar") }
         }
     }
 }
@@ -699,29 +952,171 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
  */
 @Composable
 private fun TypingBubble() {
+    // 3 pontos pulsando como círculos (referência v1.6.0): atraso
+    // escalonado de 200 ms por ponto, na bolha da IA.
     val transition = rememberInfiniteTransition(label = "typing")
+    val dotAlphas = List(3) { index ->
+        transition.animateFloat(
+            initialValue = 0.3f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(600, delayMillis = index * 200, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "typingDot$index"
+        )
+    }
     Row(
-        modifier = Modifier.fillMaxWidth(0.8f)
-            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp))
+        modifier = Modifier.fillMaxWidth(0.85f)
+            .clip(RoundedCornerShape(topStart = 0.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        repeat(3) { index ->
-            val alpha by transition.animateFloat(
-                initialValue = 0.25f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(600, delayMillis = index * 150),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "typingDot$index"
+        dotAlphas.forEach { alphaState ->
+            Box(
+                modifier = Modifier.size(8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alphaState.value)
+                    )
             )
-            Text(
-                "●",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
+        }
+    }
+}
+
+/**
+ * Estado vazio do Chat (v1.6.0): aparece quando não há mensagens —
+ * ícone grande em surfaceVariant + "Como posso ajudar hoje?".
+ * (Na prática, o init injeta a mensagem de boas-vindas, então este
+ * estado só aparece com o histórico vazio.)
+ */
+@Composable
+private fun EmptyChatState(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(96.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(48.dp)
             )
+        }
+        Spacer(modifier = Modifier.height(24.dp))
+        Text(
+            text = "Como posso ajudar hoje?",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Peça para abrir apps, criar códigos ou pesquisar na web.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+/**
+ * Console de Execução (v1.6.0): log real das ferramentas executadas
+ * na última mensagem, colapsável. Linhas: "[12:05] → Abrindo..." (em
+ * andamento), "[12:05] ✓ ..." (ok) e "[12:05] ✗ ..." (falhou).
+ */
+@Composable
+private fun ToolConsole(log: List<ToolLogEntry>) {
+    // Começa recolhido (referência v1.6.0); o usuário abre para ver o log.
+    var expanded by remember { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(12.dp)
+            ) {
+                Icon(
+                    Icons.Filled.Build,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    "Console de Execução (${log.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        contentDescription = if (expanded) "Recolher console" else "Expandir console"
+                    )
+                }
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    for (entry in log) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "[${entry.time}]",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            // Em andamento (ok == null): seta "→" em texto;
+                            // concluído: ícone de check/cancel — o verde é
+                            // o primary do tema, nunca hex inline.
+                            if (entry.ok == null) {
+                                Text(
+                                    "→",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                Icon(
+                                    if (entry.ok) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
+                                    contentDescription = null,
+                                    tint = if (entry.ok) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                entry.text,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -742,21 +1137,28 @@ private fun MessageBubble(message: ChatMessage, onShareTxt: () -> Unit = {}) {
         }
         if (message.isError) {
             // Erro da IA: cartão próprio, com borda e ícone de aviso — nunca um balão cinza comum.
-            Row(
-                modifier = Modifier.fillMaxWidth(0.88f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.error, RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f))
-                    .padding(12.dp),
-                verticalAlignment = Alignment.Top
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                modifier = Modifier.fillMaxWidth(0.85f)
             ) {
-                Icon(
-                    Icons.Filled.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(end = 8.dp).size(20.dp)
-                )
-                Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(end = 8.dp).size(20.dp)
+                    )
+                    Text(
+                        message.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
             return@Column
         }
@@ -765,24 +1167,23 @@ private fun MessageBubble(message: ChatMessage, onShareTxt: () -> Unit = {}) {
         // Texto do usuário em onPrimary (o primary âmbar é claro no tema
         // escuro e escuro no claro — o texto padrão não teria contraste).
         val bubbleShape = if (isUser) {
-            RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+            RoundedCornerShape(topStart = 16.dp, topEnd = 0.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
         } else {
-            RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+            RoundedCornerShape(topStart = 0.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
         }
-        Box(
-            modifier = Modifier.fillMaxWidth(0.8f)
-                .shadow(elevation = 2.dp, shape = bubbleShape)
-                .clip(bubbleShape)
-                .background(
-                    if (isUser) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.surfaceVariant
-                )
-                .padding(12.dp)
+        Surface(
+            shape = bubbleShape,
+            color = if (isUser) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.fillMaxWidth(0.85f)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
                     message.text,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = if (isUser) MaterialTheme.colorScheme.onPrimary
                     else MaterialTheme.colorScheme.onSurface
                 )
@@ -824,17 +1225,32 @@ private fun AppsScreen(viewModel: SynapseViewModel) {
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Apps instalados", style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = "Apps instalados",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
             "Toque em Abrir para executar. O Synapse só abre o app, como se você tivesse tocado no ícone dele.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.height(12.dp))
+        // Abrir app por nome (funcionalidade mantida, só reestilizada).
         TextField(
             value = openName,
             onValueChange = { openName = it },
             placeholder = { Text("Nome do app para abrir") },
+            shape = RoundedCornerShape(28.dp),
+            singleLine = true,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                cursorColor = MaterialTheme.colorScheme.primary
+            ),
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))
@@ -842,31 +1258,100 @@ private fun AppsScreen(viewModel: SynapseViewModel) {
             onClick = { viewModel.openAppByName(openName) },
             enabled = openName.isNotBlank()
         ) { Text("Abrir app por nome") }
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(16.dp))
+        // Busca
         TextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Buscar na lista…") },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = {
+                Text("Buscar app...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            },
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            },
+            shape = RoundedCornerShape(28.dp),
+            singleLine = true,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                cursorColor = MaterialTheme.colorScheme.primary
+            )
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(filtered) { app: InstalledApp ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(app.label, modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = { viewModel.openAppPackage(app.packageName, app.label) }) {
-                        Text("Abrir")
-                    }
+        Spacer(modifier = Modifier.height(16.dp))
+        if (filtered.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "Nenhum app encontrado",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                gridItems(filtered, key = { it.packageName }) { app ->
+                    AppIconItem(app = app, onClick = { viewModel.openAppPackage(app.packageName, app.label) })
                 }
             }
         }
     }
 }
 
+@Composable
+private fun AppIconItem(app: InstalledApp, onClick: () -> Unit) {
+    val context = LocalContext.current
+    // O InstalledApp real (actions/AppLauncher) NÃO tem campo de ícone —
+    // a referência assumia app.icon, que não existe. O Drawable vem do
+    // PackageManager e é renderizado com o código corrigido pelo usuário:
+    // Drawable → Bitmap → ImageBitmap.
+    val iconBitmap = remember(app.packageName) {
+        runCatching { context.packageManager.getApplicationIcon(app.packageName) }
+            .getOrNull()?.toBitmap(48, 48)?.asImageBitmap()
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier.size(56.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center
+        ) {
+            if (iconBitmap != null) {
+                Image(
+                    bitmap = iconBitmap,
+                    contentDescription = null,
+                    modifier = Modifier.size(32.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Apps,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = app.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
 // ---------------------------------------------------------------------------
 // Criar app
 // ---------------------------------------------------------------------------
@@ -877,48 +1362,147 @@ private fun CreateScreen(viewModel: SynapseViewModel) {
     var appName by remember { mutableStateOf("") }
     var packageName by remember { mutableStateOf("com.meuapp.novo") }
     var description by remember { mutableStateOf("") }
+    val canGenerate = description.isNotBlank() && appName.isNotBlank() &&
+        packageName.isNotBlank() && !state.isGenerating
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp)
+        modifier = Modifier.fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Criar app", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Descreva o app e o Synapse gera um projeto Android inicial no celular. " +
-                "O celular não compila sozinho: depois você envia os arquivos ao GitHub e o APK é gerado na nuvem.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        TextField(
-            value = description,
-            onValueChange = { description = it },
-            placeholder = { Text("Descreva o app que você quer…") },
-            minLines = 4,
-            modifier = Modifier.fillMaxWidth()
-        )
+        // Header
+        Column {
+            Text(
+                text = "Criar app",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                "Descreva o app e o Synapse gera um projeto Android inicial no celular. " +
+                    "O celular não compila sozinho: depois você envia os arquivos ao GitHub e o APK é gerado na nuvem.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        // Campo: Descrição
+        Column {
+            Text(
+                text = "Descrição do app",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                placeholder = {
+                    Text("Descreva o app que você quer…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                shape = RoundedCornerShape(16.dp),
+                minLines = 4,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        }
+
+        // Campo: Nome
+        Column {
+            Text(
+                text = "Nome do app",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = appName,
+                onValueChange = { appName = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = {
+                    Text("ex: Minha Lista", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                leadingIcon = {
+                    Icon(Icons.Filled.Build, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                shape = RoundedCornerShape(16.dp),
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        }
+
+        // Campo: Pacote
+        Column {
+            Text(
+                text = "Pacote do app",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = packageName,
+                onValueChange = { packageName = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = {
+                    Text("com.meuapp.novo", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                leadingIcon = {
+                    Icon(Icons.Filled.Code, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                shape = RoundedCornerShape(16.dp),
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        }
+
         Spacer(modifier = Modifier.height(8.dp))
-        TextField(
-            value = appName,
-            onValueChange = { appName = it },
-            placeholder = { Text("Nome do app (ex.: Minha Lista)") },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        TextField(
-            value = packageName,
-            onValueChange = { packageName = it },
-            placeholder = { Text("Pacote (ex.: com.meuapp.novo)") },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(modifier = Modifier.height(12.dp))
+
+        // Botão Gerar
         Button(
             onClick = { viewModel.generateApp(appName, packageName, description) },
-            enabled = appName.isNotBlank() && packageName.isNotBlank() && !state.isGenerating,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text(if (state.isGenerating) "Gerando…" else "Gerar projeto") }
+            enabled = canGenerate,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            shape = RoundedCornerShape(28.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        ) {
+            if (state.isGenerating) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(24.dp),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    strokeWidth = 2.dp
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text("Gerando…", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            } else {
+                Text("Gerar projeto", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            }
+        }
         if (state.isGenerating) {
-            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 "Gerando o projeto no celular… não feche o app.",
                 style = MaterialTheme.typography.bodySmall,
@@ -926,7 +1510,6 @@ private fun CreateScreen(viewModel: SynapseViewModel) {
             )
         }
         state.generatedProject?.let { project ->
-            Spacer(modifier = Modifier.height(16.dp))
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -957,6 +1540,7 @@ private fun CreateScreen(viewModel: SynapseViewModel) {
                 }
             }
         }
+        Spacer(modifier = Modifier.height(32.dp))
     }
 }
 
@@ -978,183 +1562,426 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
     var clearNvidiaKey by remember { mutableStateOf(false) }
     var neonText by remember(state.neonUrl) { mutableStateOf(state.neonUrl) }
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp)
-            .verticalScroll(rememberScrollState())
-    ) {
-        Text("Ajustes", style = MaterialTheme.typography.titleMedium)
-        Spacer(modifier = Modifier.height(12.dp))
-        Text("Chaves de IA", style = MaterialTheme.typography.titleSmall)
-        Spacer(modifier = Modifier.height(6.dp))
-        Text("Chave do Gemini: " + if (state.hasGeminiKey) "configurada" else "não configurada")
-        Text(
-            "Libera o Gemini 3.8 Flash (grátis). Neon e Hydrogen são pagos e não funcionam com a chave grátis. Pegue uma grátis em Google AI Studio (aistudio.google.com).",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        TextField(
-            value = keyText,
-            onValueChange = { keyText = it },
-            placeholder = { Text("Cole a chave do Gemini aqui") },
-            visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = showKey, onCheckedChange = { showKey = it })
-            Text("Mostrar chave")
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = clearKey, onCheckedChange = { clearKey = it })
-            Text("Apagar a chave salva")
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Text("Chave do OpenRouter: " + if (state.hasOpenRouterKey) "configurada" else "não configurada")
-        Text(
-            "Uma só chave libera Claude, GPT, Nemotron, Muse Ember, Kimi, GLM e Grok. Modelos marcados como \"Grátis\" funcionam numa conta grátis, sem cartão; os pagos usam créditos da conta. Crie a conta em openrouter.ai.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        TextField(
-            value = openRouterText,
-            onValueChange = { openRouterText = it },
-            placeholder = { Text("Cole a chave do OpenRouter aqui (sk-or-…)") },
-            visualTransformation = if (showOpenRouterKey) VisualTransformation.None else PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = showOpenRouterKey, onCheckedChange = { showOpenRouterKey = it })
-            Text("Mostrar chave")
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = clearOpenRouterKey, onCheckedChange = { clearOpenRouterKey = it })
-            Text("Apagar a chave salva")
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Text("Chave da NVIDIA (Nemotron): " + if (state.hasNvidiaKey) "configurada" else "não configurada")
-        Text(
-            "Grátis, sem cartão: crie uma conta em build.nvidia.com e gere a chave (começa com 'nvapi-'). " +
-                "Libera o Nemotron 3 Ultra e o Nemotron 3.5 Super VL direto na NVIDIA, com limite bem maior que o do OpenRouter (~10.000 requisições/dia). " +
-                "Sem a chave, o mesmo Nemotron funciona via OpenRouter, com limite de 50 requisições/dia.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        TextField(
-            value = nvidiaText,
-            onValueChange = { nvidiaText = it },
-            placeholder = { Text("Cole a chave da NVIDIA aqui (nvapi-…)") },
-            visualTransformation = if (showNvidiaKey) VisualTransformation.None else PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = showNvidiaKey, onCheckedChange = { showNvidiaKey = it })
-            Text("Mostrar chave")
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = clearNvidiaKey, onCheckedChange = { clearNvidiaKey = it })
-            Text("Apagar a chave salva")
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Text("URL do Neon (opcional, para memória na nuvem no futuro — pode deixar vazio):")
-        TextField(
-            value = neonText,
-            onValueChange = { neonText = it },
-            placeholder = { Text("URL do banco Neon (opcional)") },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Button(onClick = {
-            viewModel.saveSettings(keyText, neonText, clearKey, openRouterText, clearOpenRouterKey, nvidiaText, clearNvidiaKey)
-            keyText = ""
-            clearKey = false
-            openRouterText = ""
-            clearOpenRouterKey = false
-            nvidiaText = ""
-            clearNvidiaKey = false
-        }) { Text("Salvar ajustes") }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            "As chaves ficam guardadas só neste celular, em armazenamento criptografado, e só são enviadas do celular para a API de cada provedor. Elas nunca vão para o código nem para nenhum repositório.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("Modo Real e Skills automáticas", style = MaterialTheme.typography.titleSmall)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = state.realMode, onCheckedChange = { viewModel.setRealMode(it) })
-            Text("Modo Real: respondo direto, sem bajulação, e digo quando uma ideia está errada. Ligado por padrão.")
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = state.autoSkills, onCheckedChange = { viewModel.setAutoSkills(it) })
-            Text("Skills automáticas: o Synapse escolhe sozinho as skills certas para cada pedido (no máximo 2 por resposta). Ligado por padrão.")
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("Tema", style = MaterialTheme.typography.titleSmall)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = state.darkTheme, onCheckedChange = { viewModel.setDarkTheme(it) })
-            Text("Tema escuro: ligado usa o tema escuro de sempre; desligado usa o tema claro.")
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("Skills (${state.skills.size}) — ativação automática", style = MaterialTheme.typography.titleSmall)
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            "O Synapse escolhe sozinho as skills certas para cada pedido, pelo que você escreveu — " +
-                "no máximo 2 por resposta. Não há nada para ligar ou desligar por skill: " +
-                "quando o assunto é bug, entra a depuração; quando é revisar código, entra a revisão; " +
-                "quando é uma ideia, entra a validação. O Modo Real (falar direto, sem bajulação) " +
-                "fica sempre ligado por padrão e se controla aqui em Ajustes.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        for (skill in state.skills) {
-            Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                Text("${skill.name} — ${skill.category}", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    skill.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            "Licenças: as skills são adaptações de projetos abertos no GitHub (MIT e Apache 2.0), " +
-                "com a fonte anotada em cada arquivo. As skills Market Research e Product Analytics " +
-                "(borghei/Claude-Skills, MIT + Commons Clause) podem ser usadas dentro do Synapse, " +
-                "mas não podem ser vendidas nem oferecidas como serviço pago.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("Memória (fatos guardados no celular)", style = MaterialTheme.typography.titleSmall)
-        Spacer(modifier = Modifier.height(6.dp))
-        if (state.facts.isEmpty()) {
-            Text(
-                "Nenhum fato guardado.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else {
-            for (fact in state.facts) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+    // O salvamento das chaves é explícito (saveSettings só roda aqui),
+    // por isso o botão fica fixo no rodapé. Os Switches de Preferências
+    // salvam na hora, como antes.
+    // Sem TopAppBar própria: o SynapseApp já tem a sua ("Synapse v1.6.0").
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(
+                    onClick = {
+                        viewModel.saveSettings(keyText, neonText, clearKey, openRouterText, clearOpenRouterKey, nvidiaText, clearNvidiaKey)
+                        keyText = ""
+                        clearKey = false
+                        openRouterText = ""
+                        clearOpenRouterKey = false
+                        nvidiaText = ""
+                        clearNvidiaKey = false
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 ) {
-                    Text(fact, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { viewModel.removeFact(fact) }) { Text("Excluir") }
+                    Text(
+                        "Salvar ajustes",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedButton(onClick = { viewModel.clearMemory() }) { Text("Apagar toda a memória") }
-        Spacer(modifier = Modifier.height(16.dp))
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(paddingValues)
+                .verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // ---- Preferências ----
+            SettingsSection(title = "Preferências") {
+                SettingsSwitchRow(
+                    title = "Tema Escuro",
+                    subtitle = "Fundo escuro confortável para os olhos",
+                    icon = Icons.Filled.DarkMode,
+                    checked = state.darkTheme,
+                    onCheckedChange = { viewModel.setDarkTheme(it) }
+                )
+                SettingsSwitchRow(
+                    title = "Modo Real",
+                    subtitle = "Respostas diretas, sem bajulação",
+                    icon = Icons.Filled.Psychology,
+                    checked = state.realMode,
+                    onCheckedChange = { viewModel.setRealMode(it) }
+                )
+                SettingsSwitchRow(
+                    title = "Skills Automáticas",
+                    subtitle = "Ativa habilidades conforme o contexto",
+                    icon = Icons.Filled.AutoAwesome,
+                    checked = state.autoSkills,
+                    onCheckedChange = { viewModel.setAutoSkills(it) }
+                )
+            }
+
+            // ---- Chaves de IA ----
+            SettingsSection(title = "Chaves de IA") {
+                ApiKeyCard(
+                    providerName = "Gemini",
+                    description = "Grátis no Google AI Studio (aistudio.google.com). Libera o Gemini 3.8 Flash.",
+                    helpText = "Neon e Hydrogen são pagos e não funcionam com a chave grátis.",
+                    apiKey = keyText,
+                    onKeyChange = { keyText = it },
+                    keyPrefix = "AIza...",
+                    hasKey = state.hasGeminiKey,
+                    clearKey = clearKey,
+                    onClearKeyChange = { clearKey = it }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ApiKeyCard(
+                    providerName = "OpenRouter",
+                    description = "Uma só chave libera Claude, GPT, Nemotron, Muse Ember, Kimi, GLM e Grok. Modelos marcados como \"Grátis\" funcionam numa conta grátis, sem cartão; os pagos usam créditos da conta. Crie a conta em openrouter.ai.",
+                    helpText = "Os modelos grátis funcionam sem cartão. Os pagos precisam de créditos.",
+                    apiKey = openRouterText,
+                    onKeyChange = { openRouterText = it },
+                    keyPrefix = "sk-or-...",
+                    hasKey = state.hasOpenRouterKey,
+                    clearKey = clearOpenRouterKey,
+                    onClearKeyChange = { clearOpenRouterKey = it }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ApiKeyCard(
+                    providerName = "NVIDIA",
+                    description = "Grátis, sem cartão: crie uma conta em build.nvidia.com e gere a chave (começa com 'nvapi-'). " +
+                        "Libera o Nemotron 3 Ultra e o Nemotron 3.5 Super VL direto na NVIDIA, com limite bem maior que o do OpenRouter (~10.000 requisições/dia). " +
+                        "Sem a chave, o mesmo Nemotron funciona via OpenRouter, com limite de 50 requisições/dia.",
+                    helpText = "Limite de ~10.000 requisições/dia, sem cartão de crédito.",
+                    apiKey = nvidiaText,
+                    onKeyChange = { nvidiaText = it },
+                    keyPrefix = "nvapi-...",
+                    hasKey = state.hasNvidiaKey,
+                    clearKey = clearNvidiaKey,
+                    onClearKeyChange = { clearNvidiaKey = it }
+                )
+            }
+            Text(
+                "As chaves ficam guardadas só neste celular, em armazenamento criptografado, e só são enviadas do celular para a API de cada provedor. Elas nunca vão para o código nem para nenhum repositório.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            // ---- Neon (opcional) ----
+            SettingsSection(title = "Neon (opcional)") {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        "URL do Neon (opcional, para memória na nuvem no futuro — pode deixar vazio):",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = neonText,
+                        onValueChange = { neonText = it },
+                        placeholder = { Text("URL do banco Neon (opcional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                        )
+                    )
+                }
+            }
+
+            // ---- Skills ----
+            SettingsSection(title = "Skills (${state.skills.size}) — ativação automática") {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        "O Synapse escolhe sozinho as skills certas para cada pedido, pelo que você escreveu — " +
+                            "no máximo 2 por resposta. Não há nada para ligar ou desligar por skill: " +
+                            "quando o assunto é bug, entra a depuração; quando é revisar código, entra a revisão; " +
+                            "quando é uma ideia, entra a validação. O Modo Real (falar direto, sem bajulação) " +
+                            "fica sempre ligado por padrão e se controla aqui em Ajustes.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    for (skill in state.skills) {
+                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                            Text("${skill.name} — ${skill.category}", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                skill.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "Licenças: as skills são adaptações de projetos abertos no GitHub (MIT e Apache 2.0), " +
+                            "com a fonte anotada em cada arquivo. As skills Market Research e Product Analytics " +
+                            "(borghei/Claude-Skills, MIT + Commons Clause) podem ser usadas dentro do Synapse, " +
+                            "mas não podem ser vendidas nem oferecidas como serviço pago.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // ---- Memória ----
+            SettingsSection(title = "Memória (fatos guardados no celular)") {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    if (state.facts.isEmpty()) {
+                        Text(
+                            "Nenhum fato guardado.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        for (fact in state.facts) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(fact, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { viewModel.removeFact(fact) }) { Text("Excluir") }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(onClick = { viewModel.clearMemory() }) { Text("Apagar toda a memória") }
+                }
+            }
+            Text(
+                "O Synapse executa ações com as permissões que você conceder, sem root. Algumas ações abrem a tela do sistema para você confirmar. Ele não controla o celular inteiro.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+// ==========================================
+// Componentes de Ajustes (Caminho A)
+// ==========================================
+
+@Composable
+private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "O Synapse executa ações com as permissões que você conceder, sem root. Algumas ações abrem a tela do sistema para você confirmar. Ele não controla o celular inteiro.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            text = title.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
         )
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(4.dp), content = content)
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+        )
+    }
+}
+
+@Composable
+private fun ApiKeyCard(
+    providerName: String,
+    description: String,
+    helpText: String,
+    apiKey: String,
+    onKeyChange: (String) -> Unit,
+    keyPrefix: String,
+    hasKey: Boolean,
+    clearKey: Boolean,
+    onClearKeyChange: (Boolean) -> Unit
+) {
+    var isExpanded by remember { mutableStateOf(false) }
+    var isKeyVisible by remember { mutableStateOf(false) }
+    // O campo fica vazio quando já há chave salva (a chave nunca volta
+    // para a tela), então o status usa hasKey — não o texto digitado.
+    val configured = hasKey || apiKey.isNotBlank()
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (configured) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(10.dp)
+                        .background(
+                            color = if (configured) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant,
+                            shape = CircleShape
+                        )
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = providerName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (hasKey) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "configurada",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                IconButton(
+                    onClick = { isExpanded = !isExpanded },
+                    modifier = Modifier.size(24.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.HelpOutline,
+                        contentDescription = "Ajuda",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            AnimatedVisibility(visible = isExpanded) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                ) {
+                    Text(
+                        text = helpText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = onKeyChange,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = {
+                    Text(keyPrefix, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                visualTransformation = if (isKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
+                trailingIcon = {
+                    IconButton(onClick = { isKeyVisible = !isKeyVisible }) {
+                        Icon(
+                            imageVector = if (isKeyVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = if (isKeyVisible) "Ocultar" else "Mostrar",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                )
+            )
+
+            // Apagar a chave salva: marca para apagar e só apaga quando
+            // tocar em "Salvar ajustes" (mesmo fluxo de antes, sem checkbox).
+            if (hasKey) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { onClearKeyChange(!clearKey) }) {
+                        Text(
+                            text = if (clearKey) "Desfazer apagar" else "Apagar chave salva",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (clearKey) {
+                        Text(
+                            text = "Será apagada ao salvar",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
