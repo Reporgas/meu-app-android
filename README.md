@@ -1,6 +1,14 @@
-# Synapse v2.5.5
+# Synapse v2.5.6
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+
+## O que mudou na v2.5.6 — streaming e design do chat (v1.5.8)
+
+- **Resposta da IA em streaming de verdade (SSE)**: Gemini (`:streamGenerateContent`), NVIDIA e OpenRouter (`"stream": true`) mandam a resposta em eventos `data: {...}` e a bolha cresce na tela enquanto a IA escreve. O parser de tool calls continua rodando só sobre o texto final.
+- **Indicador de digitação**: enquanto a IA responde e o texto ainda não começou a aparecer, uma bolha com três pontos pulsando.
+- **Mensagens animadas**: cada bolha entra com fade + leve slide; a lista anima inserções com `animateItem()`; trocar de aba tem fade + slide curto.
+- **Bolhas com identidade**: resposta da IA em `surfaceVariant` com o canto superior-esquerdo reto; mensagem do usuário em `primary` (texto em `onPrimary`) com o canto superior-direito reto; sombra suave; largura máxima de 80%.
+- **Input com micro-feedback**: botão Enviar encolhe ao pressionar e fica transparente quando o campo está vazio (e desabilitado); a borda do campo anima entre `outline` e `primary` no foco.
 
 ## O que mudou na v2.5.5 — Alarmes e lembretes disparam de verdade (v1.5.7)
 
@@ -158,6 +166,6 @@ A inteligência dos modelos fica no servidor deles, não no APK — então a v2.
 
 Toda vez que algo é enviado para a branch `main`, o GitHub Actions compila o APK de depuração e o disponibiliza em Actions → Artifacts (`synapse-debug-apk`).
 
-- App: **Synapse 1.5.7** (versionCode 15)
+- App: **Synapse 1.5.8** (versionCode 16)
 - Pacote: `com.meuapp`
 - minSdk 24, compileSdk 34, targetSdk 34
