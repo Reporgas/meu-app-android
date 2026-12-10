@@ -134,3 +134,11 @@ Quando um build falhar ou um bug aparecer:
 ### 25. `<queries>` sem SET_ALARM — Relógio invisível no Android 11+
 - O manifesto só declarava MAIN/LAUNCHER, então `resolveActivity()` para `ACTION_SET_ALARM` sempre retornava null e a rota do Relógio nunca executava. Corrigido na v1.5.7 declarando o intent `SET_ALARM` no `<queries>`.
 - Regra: **toda intent implícita resolvida em runtime precisa estar no `<queries>`** (package visibility, Android 11+).
+
+### 26. Streaming fingido: ler JSON não-streaming linha a linha
+- Os endpoints usados (`:generateContent`, `/chat/completions` sem `stream`) devolvem UM JSON único — ler linha a linha e chamar `onPartial` com o acumulado mostraria JSON cru na tela, não a resposta. Streaming de verdade exige SSE: `"stream": true` no body (OpenAI-compatível) ou `:streamGenerateContent?alt=sse` (Gemini), lendo eventos `data: {...}` e extraindo `delta.content` / `parts[].text` por chunk.
+- Regra: **só chame de streaming com SSE e `stream: true`; nunca acumule o JSON de uma resposta não-streaming como texto parcial**.
+
+### 27. animateItem() sem key estável na LazyColumn
+- `Modifier.animateItem()` anima inserções/remoções, mas sem key estável o Compose não sabe qual item é qual quando a lista muda — a animação vai para o item errado ou some. Com `ChatMessage` sem id, usar `itemsIndexed` com o índice como key (a lista só cresce no fim).
+- Regra: **animateItem() sempre com key estável** — `itemsIndexed(..., key = { index, _ -> index })` quando não há id; nunca `items()` sem key junto com animateItem.
