@@ -2,6 +2,12 @@
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
 
+## O que mudou na v2.5.2 — Anexar arquivo no chat + Salvar como TXT (v1.5.4)
+
+- **Anexar arquivo no chat**: botão de anexo (+) ao lado do campo de texto do chat. Abre o seletor do Android (sem permissão nova) e aceita `.kt, .java, .kts, .txt, .md, .json, .xml, .gradle, .properties`, até 2 MB. Tipo não aceito ou arquivo grande demais: aviso em português na tela, sem anexar. Depois de escolher, aparece um chip com nome + tamanho e um X para remover antes de enviar. Ao enviar, o conteúdo do arquivo vai junto no pedido à IA (pelo `ProjectContext.attachmentBlock`, com o nome do arquivo), e o anexo some — vale para uma mensagem só e o conteúdo nunca é salvo no `MemoryStore` (só o nome aparece no balão do usuário). Se o arquivo passar de 60 mil caracteres, o corte guarda começo e fim e avisa no chat — nunca silencioso.
+- **Salvar como TXT**: cada resposta da IA no chat tem um botão "Salvar como TXT". Toca, o app grava a resposta num arquivo `synapse-resposta-AAAAMMDD-HHmm.txt` de verdade no celular e abre a tela de envio do Android (WhatsApp etc.) com o arquivo anexado, via FileProvider. Na aba Criar app, o projeto gerado tem o botão "Criar TXT do projeto", que junta todos os arquivos num só TXT (`synapse-projeto-<nome>-AAAAMMDD-HHmm.txt`). Se o arquivo não puder ser criado, o texto vai direto pela mesma tela de envio.
+- **Sem mudança no resto**: só o anexo e o TXT são novos; roteador, modelos, skills e telas continuam iguais aos da v1.5.3.
+
 ## O que mudou na v2.5.1 — Nemotron Ultra como cérebro de código + skill "Agir por Gustavo" (v1.5.3)
 
 - **Ultra agora é o padrão para código**: no modo Automático, pedido de código vai primeiro para o Nemotron 3 Ultra via NVIDIA NIM (`nvidia/nemotron-3-ultra-550b-a55b`, ~10.000 req/dia), depois para o mesmo Ultra via OpenRouter (`nvidia/nemotron-3-ultra-550b-a55b:free`, 50 req/dia), e só então para o Nemotron 3.5 Super VL (fallback rápido), Muse Ember e Gemini 3.8 Flash. Troca de velocidade por força: o Ultra é mais lento (~29 tok/s contra ~106 tok/s do Super VL), mas é o gratuito mais forte para código longo e raciocínio — por isso ele lidera código, e pergunta rápida continua no Flash/Super VL.
@@ -126,6 +132,6 @@ A inteligência dos modelos fica no servidor deles, não no APK — então a v2.
 
 Toda vez que algo é enviado para a branch `main`, o GitHub Actions compila o APK de depuração e o disponibiliza em Actions → Artifacts (`synapse-debug-apk`).
 
-- App: **Synapse 1.5.3** (versionCode 11)
+- App: **Synapse 1.5.4** (versionCode 12)
 - Pacote: `com.meuapp`
 - minSdk 24, compileSdk 34, targetSdk 34
