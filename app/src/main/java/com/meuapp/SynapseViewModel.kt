@@ -295,7 +295,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 listOf(
                     ChatMessage(
                         "synapse",
-                        "Olá! Eu sou o Synapse v1.5.6. Minha prioridade é abrir apps e executar ações para você — é só me pedir, por exemplo: \"abre o WhatsApp\".\n\n" +
+                        "Olá! Eu sou o Synapse v1.5.8. Minha prioridade é abrir apps e executar ações para você — é só me pedir, por exemplo: \"abre o WhatsApp\".\n\n" +
                             "Também faço alarme, lembrete e ligação (a ligação eu sempre confirmo com você antes). " +
                             "Para conversar com a IA, configure uma chave em Ajustes: a da NVIDIA (grátis, em build.nvidia.com, libera o Nemotron 3 Ultra, o melhor gratuito para código, com 1M de contexto), a do Gemini (grátis, no Google AI Studio) ou a do OpenRouter (uma só chave libera Claude, GPT, Nemotron, Muse Ember e mais — os modelos grátis não precisam de cartão). " +
                             "No modo Automático eu escolho a melhor IA para cada pedido: código vai para o melhor modelo de código, pergunta rápida vai para um modelo rápido. " +
@@ -644,15 +644,16 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         resolved: ResolvedModel,
         messages: List<ChatMessage>,
         facts: List<String>,
-        extraSystem: String = ""
+        extraSystem: String = "",
+        onPartial: (String) -> Unit = {}
     ): Pair<ResolvedModel, Result<String>> {
-        val first = resolved.provider.chat(resolved.model, messages, facts, resolved.apiKey, extraSystem)
+        val first = resolved.provider.chat(resolved.model, messages, facts, resolved.apiKey, extraSystem, onPartial)
         if (first.isSuccess) return resolved to first
         val errText = first.exceptionOrNull()?.message.orEmpty()
         if (!isQuotaError(errText)) return resolved to first
         val fallback = freeFallbackCandidates(excludeId = resolved.model.id).firstOrNull()
             ?: return resolved to first
-        val second = fallback.provider.chat(fallback.model, messages, facts, fallback.apiKey, extraSystem)
+        val second = fallback.provider.chat(fallback.model, messages, facts, fallback.apiKey, extraSystem, onPartial)
         if (second.isSuccess) {
             addSynapseMessage(
                 "O ${resolved.model.displayName} estava sem cota, então respondi com o ${fallback.model.displayName} (grátis)."
@@ -723,8 +724,14 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             attachmentBlock
         // The model that actually answers (may be the free fallback after a 429).
         var answering = ResolvedModel(model, apiKey, provider)
+        // Streaming: uma única bolha placeholder cresce na tela enquanto
+        // a IA responde; o texto final (sem blocos de ferramenta) a
+        // substitui pelo fluxo existente abaixo. Se o provedor cair para
+        // o fallback no 429, o mesmo placeholder continua crescendo.
+        beginStreaming(answering.model.displayName)
+        val onPartial: (String) -> Unit = { partial -> updateStreaming(partial, answering.model.displayName) }
         val (firstResolved, first) = chatWithFallback(
-            answering, memory.messages, memory.facts, extraSystem
+            answering, memory.messages, memory.facts, extraSystem, onPartial
         )
         answering = firstResolved
         val firstReply = first.getOrNull()
@@ -761,7 +768,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 "Não repita as chamadas de ferramenta."
         )
         val (secondResolved, second) = chatWithFallback(
-            answering, memory.messages + followUp, memory.facts, extraSystem
+            answering, memory.messages + followUp, memory.facts, extraSystem, onPartial
         )
         answering = secondResolved
         val secondReply = second.getOrNull()
@@ -1160,6 +1167,39 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 "Projeto \"${project.appName}\" gerado com ${project.files.size} arquivos. " +
                     "Verificação encontrou: $issueText. $fix"
             )
+    }
+
+    /**
+     * Streaming (Tarefa 1): o placeholder da resposta vive SÓ no _state —
+     * nunca vai para o MemoryStore. Cada onPartial atualiza o texto dele
+     * (identificado pelo carimbo de tempo); se um refresh de _state a
+     * partir da memória o tiver descartado (ex.: aviso de fallback de
+     * cota), o próximo parcial o reanexa com o texto atual. Quando a
+     * resposta final chega, addSynapseMessage() recarrega _state a partir
+     * da memória e o placeholder some, dando lugar à mensagem final.
+     */
+    private var streamingStamp = 0L
+
+    private fun beginStreaming(modelLabel: String) {
+        streamingStamp = System.currentTimeMillis()
+        val placeholder = ChatMessage("synapse", "", time = streamingStamp, model = modelLabel)
+        _state.update { it.copy(messages = it.messages + placeholder) }
+    }
+
+    private fun updateStreaming(partial: String, modelLabel: String) {
+        _state.update { state ->
+            val msgs = state.messages
+            val idx = msgs.indexOfLast { it.time == streamingStamp && it.role == "synapse" }
+            if (idx >= 0) {
+                val updated = msgs.toMutableList()
+                updated[idx] = updated[idx].copy(text = partial, model = modelLabel)
+                state.copy(messages = updated)
+            } else {
+                state.copy(
+                    messages = msgs + ChatMessage("synapse", partial, time = streamingStamp, model = modelLabel)
+                )
+            }
+        }
     }
 
     private suspend fun addMessage(message: ChatMessage) {
