@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Home
@@ -74,7 +75,7 @@ import com.meuapp.ai.ModelCatalog
 import com.meuapp.data.ChatMessage
 
 /**
- * Estrutura v1.5.3 ("Central de Comando" + Nemotron Ultra + Agir por Gustavo).
+ * Estrutura v1.5.4 ("Central de Comando" + Nemotron Ultra + Agir por Gustavo + anexo de arquivo no chat).
  *
  * - Primeira tela é o Início: status (chaves, Modo Real, skills) e ações
  *   rápidas. Depois, 5 destinos na barra inferior, sempre com ícone e
@@ -90,7 +91,7 @@ fun SynapseApp(viewModel: SynapseViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Synapse • v1.5.3") },
+                title = { Text("Synapse • v1.5.4") },
                 actions = {
                     if (state.tab != Tab.SETTINGS) {
                         IconButton(onClick = { viewModel.setTab(Tab.SETTINGS) }) {
@@ -442,6 +443,13 @@ private fun ReminderDialog(onDismiss: () -> Unit, onConfirm: (String, Int) -> Un
 // Chat
 // ---------------------------------------------------------------------------
 
+/** Tamanho de arquivo em português, para o chip do anexo (v1.5.4). */
+private fun formatFileSize(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    if (bytes < 1024 * 1024) return "${bytes / 1024} KB"
+    return "%.1f MB".format(bytes.toDouble() / (1024 * 1024))
+}
+
 @Composable
 private fun ChatScreen(viewModel: SynapseViewModel) {
     val state by viewModel.state.collectAsState()
@@ -451,6 +459,15 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
     val callPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> viewModel.onCallPermissionResult(granted) }
+
+    // Anexo de arquivo (v1.5.4): o seletor do Android (GetContent) não
+    // precisa de permissão nova — ele libera a leitura só do arquivo
+    // escolhido. O tipo e o tamanho são validados no ViewModel.
+    val attachLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) viewModel.attachFile(uri)
+    }
 
     LaunchedEffect(state.pendingCallPermission) {
         val number = state.pendingCallPermission
@@ -510,7 +527,9 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
             contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp)
         ) {
             items(state.messages) { message ->
-                MessageBubble(message)
+                MessageBubble(message) {
+                    if (message.role != "user") viewModel.shareAsTxt(message.text)
+                }
             }
             if (state.isSending) {
                 item {
@@ -536,11 +555,46 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
             // Espaço no fim da rolagem para o último chip nunca ficar cortado na borda.
             Spacer(modifier = Modifier.width(12.dp))
         }
-        // 5. Campo de texto fixo embaixo.
+        // 5. Chip do arquivo anexado (nome + tamanho, com X para remover)
+        // e aviso do anexo (tipo não aceito, arquivo grande, erro de leitura).
+        val attachedName = state.attachedFileName
+        if (attachedName != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "$attachedName • ${formatFileSize(state.attachedFileSizeBytes)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { viewModel.removeAttachment() }) { Text("X") }
+            }
+        }
+        val attachNotice = state.attachmentNotice
+        if (attachNotice != null) {
+            Text(
+                attachNotice,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        }
+        // 6. Campo de texto fixo embaixo, com o botão de anexo (+) ao lado.
         Row(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(
+                onClick = { attachLauncher.launch("*/*") },
+                enabled = !state.isSending
+            ) {
+                Icon(Icons.Filled.AttachFile, contentDescription = "Anexar arquivo")
+            }
             TextField(
                 value = input,
                 onValueChange = { input = it },
@@ -559,7 +613,7 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage) {
+private fun MessageBubble(message: ChatMessage, onShareTxt: () -> Unit = {}) {
     val isUser = message.role == "user"
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -617,6 +671,11 @@ private fun MessageBubble(message: ChatMessage) {
                     )
                 }
             }
+        }
+        // "Salvar como TXT" (v1.5.4): só nas respostas da IA — grava a
+        // resposta num .txt e abre a tela de envio do Android.
+        if (!isUser && !message.isError) {
+            TextButton(onClick = onShareTxt) { Text("Salvar como TXT") }
         }
     }
 }
@@ -754,6 +813,10 @@ private fun CreateScreen(viewModel: SynapseViewModel) {
                     for (file in project.files) {
                         Text("• $file", style = MaterialTheme.typography.bodySmall)
                     }
+                    OutlinedButton(
+                        onClick = { viewModel.shareProjectAsTxt() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Criar TXT do projeto") }
                     Text(
                         "Para compilar e instalar:\n" +
                             "1. Crie um repositório no GitHub.\n" +
