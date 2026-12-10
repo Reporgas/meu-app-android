@@ -1,8 +1,21 @@
-# Synapse v2.5.6
+# Synapse v2.6.0
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
 
-## O que mudou na v2.5.6 — streaming e design do chat (v1.5.8)
+## O que mudou na v2.6.0 — Caminho A: Design System + Chat + Ajustes + Web + Criar + Home + Apps + Barra (v1.6.0)
+
+- **Design System "Synapse Machine"**: `Color.kt` (fundo `#0F1115`, surface `#1C1F26`, primary âmbar `#EAB308`, com variante clara), `Type.kt` (tipografia completa) e `Theme.kt` (ColorScheme + Typography + Shapes, com ajuste das barras do sistema via WindowCompat). A paleta âmbar da v1.5.9 foi descartada — esta versão não será enviada.
+- **Chat refeito**: TopBar com título "Synapse" + versão "v1.6.0" sobre `surfaceContainer`; bolhas `Surface` 16.dp com canto reto, largura máxima 85%; erro com fundo transparente e borda `error`; input em pílula 28.dp sem borda com anexo dentro e Enviar circular (`FilledIconButton`); estado vazio "Como posso ajudar hoje?"; `collectAsStateWithLifecycle()` no Chat.
+- **Console de Execução**: área colapsável acima do input com o log real das ferramentas executadas (`[12:05] → Abrindo WhatsApp...` / `[12:05] ✓ WhatsApp aberto`), alimentado pelo ViewModel ao redor de cada `ToolExecutor.execute` — nunca lista estática. Limpo a cada novo envio.
+- **Ajustes refeitos**: seção "Preferências" com Switches (Tema Escuro, Modo Real, Skills Automáticas) no lugar dos Checkboxes; seção "Chaves de IA" com um ApiKeyCard por provedor (Gemini, OpenRouter, NVIDIA) com ponto de status, descrição, ajuda expansível no "?", mostrar/ocultar chave e "Apagar chave salva" (marca para apagar ao salvar); botão "Salvar Ajustes" em pílula 28.dp fixo no rodapé. Skills, Neon, memória e notas mantidos.
+- **Web refeita**: barra de endereço em pílula 28.dp sem borda com ícone Language e botão Ir circular primary; atalhos como AssistChip sem borda em surfaceVariant; estado vazio centralizado com ícone em surfaceVariant. O WebView real e os controles (Voltar, Ler página, Assumir controle) foram mantidos.
+- **Criar refeito**: header headlineMedium, labels acima de cada campo, OutlinedTextFields 16.dp com surface, botão "Gerar projeto" em pílula 28.dp com CircularProgressIndicator enquanto gera. Geração, resultado e compartilhamento do projeto mantidos.
+- **Home refeita**: header "Bem-vindo de volta" + "Synapse" headlineLarge, gradiente vertical sutil background → surfaceContainer, cartão "Status do Sistema" 20.dp (chaves X de 3, Modo Real, skills ativas), 4 QuickActionCards (Chat, Abrir app, Alarme, Lembrete) e "Atividade recente" com as 3 últimas mensagens. Diálogos de alarme/lembrete e o aviso "Sem chave de IA" mantidos.
+- **Apps refeita**: título headlineMedium, busca em pílula 28.dp sem borda, grid de 4 colunas com key = packageName e ícone real do app (Drawable do PackageManager → Bitmap → ImageBitmap), estado vazio "Nenhum app encontrado". "Abrir app por nome" mantido.
+- **Barra inferior refeita**: NavigationBar com fundo surfaceContainer, item selecionado em primary (texto Bold) com pílula primaryContainer atrás do ícone, não selecionado em onSurfaceVariant. O clique continua navegando via NavigationBarItem (a referência sem .clickable não navegaria).
+- **Estado vazio de verdade**: o ViewModel não injeta mais a mensagem de boas-vindas no init — instalações novas começam com a lista vazia e o EmptyChatState ("Como posso ajudar hoje?"). Histórico salvo continua aparecendo.
+- **Versão**: Synapse 1.6.0 (versionCode 18).
+
 
 - **Resposta da IA em streaming de verdade (SSE)**: Gemini (`:streamGenerateContent`), NVIDIA e OpenRouter (`"stream": true`) mandam a resposta em eventos `data: {...}` e a bolha cresce na tela enquanto a IA escreve. O parser de tool calls continua rodando só sobre o texto final.
 - **Indicador de digitação**: enquanto a IA responde e o texto ainda não começou a aparecer, uma bolha com três pontos pulsando.
