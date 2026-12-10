@@ -75,7 +75,7 @@ import com.meuapp.ai.ModelCatalog
 import com.meuapp.data.ChatMessage
 
 /**
- * Estrutura v1.5.4 ("Central de Comando" + Nemotron Ultra + Agir por Gustavo + anexo de arquivo no chat).
+ * Estrutura v1.5.5 ("Central de Comando" + Nemotron Ultra + Agir por Gustavo + anexo de arquivo no chat + tema claro/escuro).
  *
  * - Primeira tela é o Início: status (chaves, Modo Real, skills) e ações
  *   rápidas. Depois, 5 destinos na barra inferior, sempre com ícone e
@@ -91,7 +91,7 @@ fun SynapseApp(viewModel: SynapseViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Synapse • v1.5.4") },
+                title = { Text("Synapse • v1.5.5") },
                 actions = {
                     if (state.tab != Tab.SETTINGS) {
                         IconButton(onClick = { viewModel.setTab(Tab.SETTINGS) }) {
@@ -960,6 +960,12 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = state.autoSkills, onCheckedChange = { viewModel.setAutoSkills(it) })
             Text("Skills automáticas: o Synapse escolhe sozinho as skills certas para cada pedido (no máximo 2 por resposta). Ligado por padrão.")
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text("Tema", style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = state.darkTheme, onCheckedChange = { viewModel.setDarkTheme(it) })
+            Text("Tema escuro: ligado usa o tema escuro de sempre; desligado usa o tema claro.")
         }
         Spacer(modifier = Modifier.height(16.dp))
         Text("Skills (${state.skills.size}) — ativação automática", style = MaterialTheme.typography.titleSmall)
