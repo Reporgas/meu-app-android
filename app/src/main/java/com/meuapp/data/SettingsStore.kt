@@ -74,6 +74,15 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_SKILLS, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_SKILLS, value).apply()
 
+    /**
+     * Tema escuro (v1.5.5). Default ON: o app abre no tema escuro de
+     * sempre; desligado, usa o tema claro. Guardado criptografado
+     * como os outros ajustes.
+     */
+    var darkTheme: Boolean
+        get() = prefs.getBoolean(KEY_DARK_THEME, true)
+        set(value) = prefs.edit().putBoolean(KEY_DARK_THEME, value).apply()
+
     fun clearKey() {
         prefs.edit().remove(KEY_GEMINI).apply()
     }
@@ -93,5 +102,6 @@ class SettingsStore(context: Context) {
         private const val KEY_NEON = "neon_database_url"
         private const val KEY_REAL_MODE = "real_mode"
         private const val KEY_AUTO_SKILLS = "auto_skills"
+        private const val KEY_DARK_THEME = "dark_theme"
     }
 }
