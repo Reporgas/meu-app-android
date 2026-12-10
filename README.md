@@ -1,6 +1,13 @@
-# Synapse v2.5.3
+# Synapse v2.5.4
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+
+## O que mudou na v2.5.4 — Corrige os 2 testes que o CI da v1.5.5 expôs (v1.5.6)
+
+O build #132 da v1.5.5 falhou em 2 testes antigos que já estavam quebrados — o CI antigo não rodava testes, então ninguém via. Os 99 outros passaram e o APK compilou. Aqui os 2 são corrigidos no código de produção, não no teste:
+
+- **"liga para..." agora liga de verdade**: o `CommandParser` só reconhecia "ligar" e "ligue", mas não "liga" ("liga para 11999998888"). O teste `chainedCommandsSplit` dividia certo em 2 partes, mas a segunda não virava `ParsedAction.Call`. Agora "liga " também entra no ramo de ligação.
+- **Busca web com título certo**: o `DuckDuckGoParser` pegava o título do grupo errado do regex — usava o `href` (o link de redirecionamento `/l/?uddg=...`) em vez do texto do link ("Tênis Bard"). A URL já estava certa (o `unwrap` funcionava); só o título estava trocado. Agora o título vem do texto da âncora.
 
 ## O que mudou na v2.5.3 — Correções seguras da auditoria do Ultra (v1.5.5)
 
@@ -144,6 +151,6 @@ A inteligência dos modelos fica no servidor deles, não no APK — então a v2.
 
 Toda vez que algo é enviado para a branch `main`, o GitHub Actions compila o APK de depuração e o disponibiliza em Actions → Artifacts (`synapse-debug-apk`).
 
-- App: **Synapse 1.5.5** (versionCode 13)
+- App: **Synapse 1.5.6** (versionCode 14)
 - Pacote: `com.meuapp`
 - minSdk 24, compileSdk 34, targetSdk 34
