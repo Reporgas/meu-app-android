@@ -26,6 +26,7 @@ import com.meuapp.ai.PlanExecutor
 import com.meuapp.ai.ProjectContext
 import com.meuapp.ai.PlanStep
 import com.meuapp.ai.StepOutcome
+import com.meuapp.ai.ToolCall
 import com.meuapp.ai.ToolCallParser
 import com.meuapp.ai.ToolCatalog
 import com.meuapp.ai.ToolExecutor
@@ -52,6 +53,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class Tab { HOME, CHAT, APPS, CREATE, BROWSER, SETTINGS }
+
+/** Uma linha do Console de Execução (v1.6.0): hora HH:mm, texto e
+ * resultado. ok == null significa "em andamento" (renderiza "→");
+ * true/false renderizam "✓"/"✗". Só entra log real de ferramenta
+ * executada pelo ToolExecutor — nunca lista estática. */
+data class ToolLogEntry(val time: String, val text: String, val ok: Boolean? = null)
 
 data class SynapseUiState(
     val messages: List<ChatMessage> = emptyList(),
@@ -90,7 +97,10 @@ data class SynapseUiState(
     /** Tamanho do arquivo anexado, em bytes (0 quando não há anexo). */
     val attachedFileSizeBytes: Long = 0,
     /** Aviso do anexo (tipo não aceito, arquivo grande, erro de leitura) ou null. */
-    val attachmentNotice: String? = null
+    val attachmentNotice: String? = null,
+    /** Console de Execução (v1.6.0): linhas reais das ferramentas
+     * executadas na última mensagem — limpo a cada novo envio. */
+    val toolLog: List<ToolLogEntry> = emptyList()
 )
 
 class SynapseViewModel(application: Application) : AndroidViewModel(application) {
@@ -291,26 +301,9 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         liveBrowser.onLoadingChanged = { loading -> _state.update { it.copy(browserLoading = loading) } }
         viewModelScope.launch(Dispatchers.IO) {
             memory.load()
-            val welcome = if (memory.messages.isEmpty()) {
-                listOf(
-                    ChatMessage(
-                        "synapse",
-                        "Olá! Eu sou o Synapse v1.5.8. Minha prioridade é abrir apps e executar ações para você — é só me pedir, por exemplo: \"abre o WhatsApp\".\n\n" +
-                            "Também faço alarme, lembrete e ligação (a ligação eu sempre confirmo com você antes). " +
-                            "Para conversar com a IA, configure uma chave em Ajustes: a da NVIDIA (grátis, em build.nvidia.com, libera o Nemotron 3 Ultra, o melhor gratuito para código, com 1M de contexto), a do Gemini (grátis, no Google AI Studio) ou a do OpenRouter (uma só chave libera Claude, GPT, Nemotron, Muse Ember e mais — os modelos grátis não precisam de cartão). " +
-                            "No modo Automático eu escolho a melhor IA para cada pedido: código vai para o melhor modelo de código, pergunta rápida vai para um modelo rápido. " +
-                            "Quando você pede, eu uso ferramentas (abrir apps, lembretes, rascunho de app), monto um plano para pedidos com vários passos e pesquiso em até 3 passos quando a pergunta precisa de mais profundidade. " +
-                            "Tenho 28 skills que ativam sozinhas conforme o pedido — teste, depuração, revisão de código, estratégia, pesquisa — e a nova skill 'Agir por Gustavo': quando você pede 'faz isso por mim', eu monto um plano, executo passo a passo e conto o que foi feito — e nunca pago nada nem mando mensagem para outra pessoa sem você aprovar. O Modo Real continua ligado: falo direto, sem bajulação, e digo quando uma ideia está errada. " +
-                            "E agora também uso a web: peça \"pesquise...\" ou cole um link que eu busco e leio a página para resumir. Na aba Web tem um navegador vivo (protótipo): eu leio a página e toco em botões por você, mas login e CAPTCHA travam — aí você assume o controle na hora. " +
-                            "Sem chave, eu continuo funcionando para comandos e ações no celular."
-                    )
-                )
-            } else {
-                memory.messages
-            }
             _state.update {
                 it.copy(
-                    messages = welcome,
+                    messages = memory.messages,
                     facts = memory.facts,
                     hasGeminiKey = settings.hasGeminiKey,
                     hasOpenRouterKey = settings.hasOpenRouterKey,
@@ -461,7 +454,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             val attachment = pendingAttachment
             pendingAttachment = null
             _state.update {
-                it.copy(attachedFileName = null, attachedFileSizeBytes = 0, attachmentNotice = null)
+                it.copy(attachedFileName = null, attachedFileSizeBytes = 0, attachmentNotice = null, toolLog = emptyList())
             }
             val displayText = if (attachment == null) text
             else "$text\n[Arquivo anexado: ${attachment.name}]"
@@ -712,6 +705,64 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
      * fed back to the model for a final answer in Portuguese. At most
      * 2 rounds of tool calls per user message.
      */
+    /** Hora atual "HH:mm" para o Console de Execução. */
+    private fun nowTime(): String =
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+
+    /** Descrição legível de uma chamada de ferramenta, com o argumento
+     * principal real (nome do app, query, URL...). Usada na linha "→"
+     * do Console de Execução, antes da ferramenta rodar. */
+    private fun describeToolCall(call: ToolCall): String = when (call.name) {
+        "open_app" -> "Abrindo ${call.stringArg("appName").orEmpty()}..."
+        "list_apps" -> if (call.stringArg("query").isNullOrBlank()) "Listando apps instalados..."
+            else "Listando apps: ${call.stringArg("query")}..."
+        "set_alarm" -> {
+            val h = call.intArg("hour")
+            val m = call.intArg("minute")
+            if (h != null && m != null) "Criando alarme ${h}:${m.toString().padStart(2, '0')}..."
+            else "Criando alarme..."
+        }
+        "set_reminder" -> "Criando lembrete..."
+        "save_fact" -> "Salvando fato..."
+        "recall_facts" -> "Buscando fatos salvos..."
+        "create_app_draft" -> "Gerando projeto ${call.stringArg("name").orEmpty()}..."
+        "web_search" -> "Buscando na web: ${call.stringArg("query").orEmpty()}..."
+        "fetch_page" -> "Lendo página..."
+        "open_in_browser" -> "Abrindo no navegador..."
+        "browse_open" -> "Abrindo no navegador vivo..."
+        "browse_read" -> "Lendo a página atual..."
+        "browse_tap" -> "Tocando no elemento ${call.intArg("index")}..."
+        "browse_type" -> "Digitando no navegador vivo..."
+        "browse_navigate" -> "Navegando no navegador vivo..."
+        else -> call.name
+    }
+
+    /** Console de Execução: registra a linha "→ ..." de uma ferramenta
+     * que começou a rodar e devolve o índice dela, para [logToolDone]
+     * atualizar a mesma linha quando terminar. */
+    private fun logToolStart(call: ToolCall): Int {
+        var index = -1
+        _state.update { state ->
+            index = state.toolLog.size
+            state.copy(toolLog = state.toolLog + ToolLogEntry(nowTime(), describeToolCall(call), null))
+        }
+        return index
+    }
+
+    /** Console de Execução: fecha a linha iniciada por [logToolStart]
+     * com o resultado real (statusLine do ToolExecutor, sem o prefixo
+     * ✓/✗ — o ícone vem do ok na UI). */
+    private fun logToolDone(index: Int, ok: Boolean, statusLine: String) {
+        val doneText = statusLine.removePrefix("✓ ").removePrefix("✗ ").trim()
+        _state.update { state ->
+            val logs = state.toolLog.toMutableList()
+            if (index in logs.indices) {
+                logs[index] = logs[index].copy(time = nowTime(), text = doneText, ok = ok)
+            }
+            state.copy(toolLog = logs)
+        }
+    }
+
     private suspend fun runChatWithTools(
         model: AiModel,
         apiKey: String,
@@ -750,7 +801,9 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         }
         val results = mutableListOf<String>()
         for (call in parsed.calls) {
+            val logIndex = logToolStart(call)
             val result = toolExecutor.execute(call)
+            logToolDone(logIndex, result.ok, result.statusLine)
             addSynapseMessage(result.statusLine)
             results.add("- ${call.name}: ${result.text}")
             if (result.failedDraft != null && result.draftIssues.isNotEmpty()) {
@@ -785,7 +838,9 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         // Second round of tool calls: execute once more, no further follow-up.
         val results2 = mutableListOf<String>()
         for (call in parsed2.calls) {
+            val logIndex = logToolStart(call)
             val result = toolExecutor.execute(call)
+            logToolDone(logIndex, result.ok, result.statusLine)
             addSynapseMessage(result.statusLine)
             results2.add("- ${call.name}: ${result.text}")
         }
