@@ -74,7 +74,9 @@ object CommandParser {
             if (reminderText.isNotEmpty()) return ParsedAction.Reminder(reminderText, 30)
         }
 
-        if (lower.contains("ligar") || lower.contains("ligue") || lower.contains("chamar") || lower.contains("chame")) {
+        if (lower.contains("ligar") || lower.contains("ligue") || lower.contains("chamar") || lower.contains("chame") ||
+            lower.startsWith("liga ") || lower.contains(" liga ")
+        ) {
             val digits = extractDigits(text)
             if (digits.length >= 8) {
                 return ParsedAction.Call(displayNumber = digits, digits = digits)
