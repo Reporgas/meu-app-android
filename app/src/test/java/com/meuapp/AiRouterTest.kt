@@ -144,7 +144,6 @@ class AiRouterTest {
     }
 
     @Test
-    @Test
     fun ultraFallbackChainIsFreeOnly() {
         // The 429 fallback must never land on a paid model: every model
         // the router can pick in auto mode is FREE.

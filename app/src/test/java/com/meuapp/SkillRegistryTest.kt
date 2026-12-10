@@ -11,16 +11,18 @@ import org.junit.Test
 class SkillRegistryTest {
 
     @Test
-    fun catalogHasTwentySixSkillsWithUniqueSlugs() {
+    fun catalogHasTwentyEightSkillsWithUniqueSlugs() {
         val slugs = SkillRegistry.all.map { it.slug }
-        assertEquals(26, slugs.size)
-        assertEquals(26, slugs.toSet().size)
+        assertEquals(28, slugs.size)
+        assertEquals(28, slugs.toSet().size)
+        assertTrue(slugs.contains("agir-por-gustavo"))
+        assertTrue(slugs.contains("nao-repetir-erros"))
     }
 
     @Test
     fun routableExcludesOnlyTheCoreSkill() {
         val routable = SkillRegistry.routable()
-        assertEquals(25, routable.size)
+        assertEquals(27, routable.size)
         assertFalse(routable.any { it.isCore })
         assertTrue(routable.all { it.keywords.isNotEmpty() })
     }
