@@ -84,3 +84,29 @@ Quando um build falhar ou um bug aparecer:
 2. Escrever a regra que impede ele de voltar.
 3. Adicionar nesta lista e na skill `nao-repetir-erros` dentro do app.
 4. Só então subir a correção.
+
+## Erros da auditoria do Ultra (v1.5.4, corrigidos na v1.5.5)
+
+### 14. Inventar campos em SettingsStore / UiState / ViewModel
+- O Ultra usou `settings.selectedModelId`, `settings.generatedProject` e `settings.selectedProviderId` — nenhum existe. O modelo selecionado e o projeto gerado vivem no ViewModel/UiState, não no SettingsStore.
+- Regra: **não inventar campos em SettingsStore / UiState / ViewModel — conferir o arquivo antes de usar**. Ler o arquivo e buscar todos os usos antes de escrever.
+
+### 15. Usar `./gradlew` — o repo não tem gradlew
+- O workflow do Ultra usava `chmod +x gradlew` e `./gradlew assembleDebug`, mas não existe arquivo `gradlew` no repositório. O build usa `gradle assembleDebug`.
+- Regra: **não usar `./gradlew` — o repo não tem gradlew, o build usa `gradle`**.
+
+### 16. Criar arquivo de classe duplicada
+- O Ultra listou `data/ChatMessage.kt` como arquivo novo, mas `ChatMessage` já está dentro de `MemoryStore.kt`. Criar o arquivo duplicaria a classe e quebraria o build.
+- Regra: **não criar arquivo de classe duplicada (ChatMessage já está em MemoryStore.kt)**. Antes de criar um arquivo, buscar a classe no projeto.
+
+### 17. Função/método private chamado de fora
+- O Ultra deixou `ResolvedModel` e `attemptCodeFix` como `private` no ChatOrchestrator e chamou os dois a partir do ViewModel. Não compila.
+- Regra: **não deixar função/método private se o ViewModel precisa chamar**. Se outro arquivo chama, tem que ser público (ou ficar no mesmo arquivo).
+
+### 18. Teste novo com Context Android falso não compila
+- O Ultra escreveu `SettingsPersistenceTest` com um `Context` anônimo que precisaria implementar dezenas de métodos abstratos — não compila na JVM e não testa persistência de verdade.
+- Regra: **teste novo tem que compilar na JVM sem Context Android falso**. Teste unitário usa só classes puras (ex.: ProjectContext, GeneratedProject com File temporário); persistência de SharedPreferences só se testa no aparelho ou com Robolectric, nunca com Context inventado.
+
+### 19. Tema claro/escuro sem ligar as pontas
+- O Ultra usou `s.darkTheme` e `vm.setDarkTheme()` sem criar o campo no UiState, o setter no ViewModel, a chave no SettingsStore e a paleta clara no Theme.kt — e o `SynapseTheme` nem aceitava parâmetro de tema.
+- Regra: campo novo de tema (ou qualquer ajuste) precisa das 5 pontas: SettingsStore + UiState + ViewModel (load + setter) + tela de Ajustes + Theme/MainActivity. Faltar uma, o build quebra.
