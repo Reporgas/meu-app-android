@@ -27,6 +27,19 @@ object ProjectContext {
     /** Orçamento do contexto do projeto (~150 mil tokens, folga para a resposta). */
     const val MAX_PROJECT_CHARS = 600_000
 
+    /** Limite de contexto do projeto por provedor (v1.5.5). */
+    const val MAX_PROJECT_CHARS_NIM = 600_000
+    const val MAX_PROJECT_CHARS_OPENROUTER = 120_000
+    const val MAX_PROJECT_CHARS_GEMINI = 120_000
+
+    /** Limite de caracteres do projeto para cada provedor (desconhecido = 120 mil). */
+    fun maxProjectCharsFor(providerId: String) = when (providerId) {
+        "nvidia" -> MAX_PROJECT_CHARS_NIM
+        "openrouter" -> MAX_PROJECT_CHARS_OPENROUTER
+        "gemini" -> MAX_PROJECT_CHARS_GEMINI
+        else -> 120_000
+    }
+
     /** Orçamento de um arquivo anexado no chat (~15 mil tokens). */
     const val MAX_ATTACHMENT_CHARS = 60_000
 
@@ -87,8 +100,16 @@ object ProjectContext {
      * Arquivos .kt primeiro (o código é o que o modelo mais precisa),
      * depois o resto, na ordem do projeto. Retorna "" quando não há
      * projeto — nesse caso o modelo trabalha só com o pedido.
+     * Limite padrão: 600 mil caracteres (NVIDIA NIM).
      */
-    fun buildProjectContext(project: GeneratedProject?): String {
+    fun buildProjectContext(project: GeneratedProject?): String =
+        buildProjectContext(project, MAX_PROJECT_CHARS)
+
+    /** Mesmo que [buildProjectContext], com o limite do provedor escolhido. */
+    fun buildProjectContext(project: GeneratedProject?, providerId: String): String =
+        buildProjectContext(project, maxProjectCharsFor(providerId))
+
+    private fun buildProjectContext(project: GeneratedProject?, limit: Int): String {
         if (project == null) return ""
         val ordered = project.files.sortedWith(
             compareByDescending<String> { it.endsWith(".kt") }.thenBy { it }
@@ -100,9 +121,9 @@ object ProjectContext {
         for (path in ordered) {
             val content = runCatching { File(project.directory, path).readText() }.getOrNull() ?: continue
             val block = "\n===== ARQUIVO: $path =====\n$content\n"
-            if (used + block.length > MAX_PROJECT_CHARS) {
+            if (used + block.length > limit) {
                 // Orçamento estourou: inclui o começo do arquivo e AVISA.
-                val room = MAX_PROJECT_CHARS - used
+                val room = limit - used
                 if (room > 500) {
                     out.append("\n===== ARQUIVO: $path (CORTADO — só o começo, por limite de contexto) =====\n")
                     out.append(block.take(room))
