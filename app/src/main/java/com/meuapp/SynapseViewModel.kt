@@ -295,7 +295,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 listOf(
                     ChatMessage(
                         "synapse",
-                        "Olá! Eu sou o Synapse v1.5.5. Minha prioridade é abrir apps e executar ações para você — é só me pedir, por exemplo: \"abre o WhatsApp\".\n\n" +
+                        "Olá! Eu sou o Synapse v1.5.6. Minha prioridade é abrir apps e executar ações para você — é só me pedir, por exemplo: \"abre o WhatsApp\".\n\n" +
                             "Também faço alarme, lembrete e ligação (a ligação eu sempre confirmo com você antes). " +
                             "Para conversar com a IA, configure uma chave em Ajustes: a da NVIDIA (grátis, em build.nvidia.com, libera o Nemotron 3 Ultra, o melhor gratuito para código, com 1M de contexto), a do Gemini (grátis, no Google AI Studio) ou a do OpenRouter (uma só chave libera Claude, GPT, Nemotron, Muse Ember e mais — os modelos grátis não precisam de cartão). " +
                             "No modo Automático eu escolho a melhor IA para cada pedido: código vai para o melhor modelo de código, pergunta rápida vai para um modelo rápido. " +
