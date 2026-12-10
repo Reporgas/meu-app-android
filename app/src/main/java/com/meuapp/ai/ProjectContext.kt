@@ -27,6 +27,42 @@ object ProjectContext {
     /** Orçamento do contexto do projeto (~150 mil tokens, folga para a resposta). */
     const val MAX_PROJECT_CHARS = 600_000
 
+    /** Orçamento de um arquivo anexado no chat (~15 mil tokens). */
+    const val MAX_ATTACHMENT_CHARS = 60_000
+
+    /** Tipos de arquivo aceitos no anexo do chat (v1.5.4). */
+    val ATTACHMENT_EXTENSIONS = setOf("kt", "java", "kts", "txt", "md", "json", "xml", "gradle", "properties")
+
+    /** Tamanho máximo de um arquivo anexado no chat: 2 MB. */
+    const val MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024
+
+    /**
+     * Bloco de um arquivo anexado no chat, pronto para ir no pedido à IA.
+     * O nome do arquivo vai junto para o modelo saber o que está lendo.
+     * Se o conteúdo passar do orçamento, o corte guarda o começo e o fim
+     * e AVISA no texto — nunca silencioso, nunca só o começo.
+     */
+    fun attachmentBlock(fileName: String, content: String): String {
+        if (content.isBlank()) return ""
+        val body = if (content.length <= MAX_ATTACHMENT_CHARS) {
+            content
+        } else {
+            val half = MAX_ATTACHMENT_CHARS / 2
+            content.take(half) +
+                "\n\n[... trecho do meio cortado: o arquivo tem ${content.length} caracteres e só couberam $MAX_ATTACHMENT_CHARS no contexto ...]\n\n" +
+                content.takeLast(half)
+        }
+        val warning = if (content.length > MAX_ATTACHMENT_CHARS) {
+            "\n[AVISO: o arquivo $fileName foi cortado (começo e fim enviados, meio cortado). Peça ao usuário o trecho que falta se precisar dele.]\n"
+        } else {
+            ""
+        }
+        return "\n\nARQUIVO ANEXADO PELO USUÁRIO: $fileName\n" +
+            "Leia este arquivo e use-o para responder — é o código que o usuário quer melhorar. " +
+            "Não invente o conteúdo dele, e quando devolver código, devolva o arquivo COMPLETO, nunca só um trecho.\n" +
+            "===== CONTEÚDO DE $fileName =====\n$body\n===== FIM DE $fileName =====$warning"
+    }
+
     /** Histórico máximo enviado ao Ultra (caracteres somados). */
     const val MAX_HISTORY_CHARS_ULTRA = 120_000
 
