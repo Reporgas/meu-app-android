@@ -150,3 +150,39 @@ Quando um build falhar ou um bug aparecer:
 ### 29. animateColorAsState não mora em animation.core
 - `androidx.compose.animation.core.animateColorAsState` não existe — o import correto é `androidx.compose.animation.animateColorAsState` (quebrou o build #152 da v1.5.8, `Unresolved reference` em SynapseScreens.kt).
 - Regra: **animateColorAsState vem de `androidx.compose.animation`**; `animateFloatAsState`/`animateFloat` sim são de `animation.core`.
+
+### 32. collectAsStateWithLifecycle exige lifecycle-runtime-compose
+- `collectAsStateWithLifecycle()` não vem no `lifecycle-runtime-ktx` nem no `lifecycle-viewmodel-compose` — precisa da dependência `androidx.lifecycle:lifecycle-runtime-compose` (v1.6.0, versão 2.8.6, igual às outras lifecycle).
+- Regra: **se usar collectAsStateWithLifecycle, conferir a dependência no build.gradle.kts** — sem ela o build falha com unresolved reference.
+
+### 33. Console de Execução só com log real do ToolExecutor, nunca lista estática
+- O Console mostra o que a IA realmente executou: a linha "→ ..." é registrada antes de cada `ToolExecutor.execute(call)` e fechada com o `statusLine` real depois. Inventar linhas de exemplo no UI deixaria o console mentindo sobre o que rodou.
+- Regra: **toda linha do toolLog nasce em logToolStart/logToolDone no ViewModel** — nenhum texto de ferramenta hardcoded na UI; o log é limpo a cada novo envio.
+
+### 34. Status de chave salva usa hasKey, nunca o texto do campo
+- O campo de chave fica vazio quando já há chave salva (a chave nunca volta para a tela): usar o texto digitado para o ponto de status/borda mostraria "não configurada" mesmo com chave salva. Na v1.6.0 o ApiKeyCard recebe `hasKey` (state.hasGeminiKey etc.) e o status é `hasKey || apiKey.isNotBlank()`.
+- Regra: **status de chave = hasKey do estado, não o conteúdo do campo**.
+
+### 35. Sem segunda TopAppBar dentro de uma aba
+- O SynapseApp já tem um Scaffold com TopAppBar ("Synapse v1.6.0") e NavigationBar; uma tela que cria seu próprio Scaffold com TopAppBar duplica o cabeçalho. Na v1.6.0 a SettingsScreen usa Scaffold só com bottomBar (Salvar) e sem topBar — e sem botão de voltar, porque o app navega pela barra inferior.
+- Regra: **uma só TopAppBar por tela (a do SynapseApp); telas internas não criam a sua**.
+
+### 36. Snippets de referência trazem nomes que não existem no projeto
+- Os snippets do Caminho A usavam `uiState.toolLogs`, `viewModel.openUrl`, `viewModel.generateProject`, `isGeneratingProject`, `updateGeminiKey`/`saveSettings()` sem argumentos — nenhum existe. Os reais são `state.toolLog`/`state.isSending`, `viewModel.navigateBrowser`, `viewModel.generateApp(appName, packageName, description)` + `state.isGenerating`, e `saveSettings(7 argumentos)`.
+- Regra: **antes de ligar um snippet, conferir o nome real no ViewModel/estado** — nunca inventar o método para casar com o snippet.
+
+### 37. Lista de mensagens começa vazia — nunca injetar boas-vindas no init
+- O init do ViewModel criava uma mensagem "Olá! Eu sou o Synapse..." quando o histórico estava vazio, o que impedia o estado vazio de verdade (a lista nunca ficava vazia). Na v1.6.0 a injeção foi removida: `messages = memory.messages` direto; histórico salvo continua aparecendo, só instalações novas começam zeradas.
+- Regra: **nunca inventar mensagem inicial no init** — o estado vazio é UI (EmptyChatState), não uma mensagem fake no histórico.
+
+### 38. InstalledApp não tem ícone — carregar do PackageManager
+- A referência da tela de Apps assumia `app.icon: Drawable`, que não existe no `InstalledApp` real (só label + packageName). O `painterResource(id = 0)` da referência crasharia. Na v1.6.0 o ícone vem de `packageManager.getApplicationIcon(packageName)` dentro do item (com `remember`), renderizado com `toBitmap(48, 48).asImageBitmap()` e fallback para o ícone genérico.
+- Regra: **ícone de app instalado vem do PackageManager, nunca de campo inventado no modelo**.
+
+### 39. Item de navegação sem .clickable não navega
+- A referência da BottomBar passava `onClick` ao NavItem mas nunca usava (sem `.clickable`), então tocar não faria nada. Na v1.6.0 a barra continua sendo `NavigationBar` + `NavigationBarItem` do M3, só com as cores/indicador da referência.
+- Regra: **navegação fica no NavigationBarItem; nunca recriar a barra com Row/Column sem clique**.
+
+### 40. Indicador de digitação tem que respeitar o streaming
+- O `if (isAiTyping)` puro do snippet mostraria a bolha de "digitando" por cima do placeholder que já está crescendo com o texto parcial. Na v1.6.0 o item usa `showTyping` (isSending E última mensagem sem texto crescendo), como antes.
+- Regra: **typing indicator usa showTyping, nunca isSending sozinho**.
