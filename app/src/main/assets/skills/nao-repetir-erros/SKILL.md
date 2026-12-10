@@ -142,3 +142,11 @@ Quando um build falhar ou um bug aparecer:
 ### 27. animateItem() sem key estável na LazyColumn
 - `Modifier.animateItem()` anima inserções/remoções, mas sem key estável o Compose não sabe qual item é qual quando a lista muda — a animação vai para o item errado ou some. Com `ChatMessage` sem id, usar `itemsIndexed` com o índice como key (a lista só cresce no fim).
 - Regra: **animateItem() sempre com key estável** — `itemsIndexed(..., key = { index, _ -> index })` quando não há id; nunca `items()` sem key junto com animateItem.
+
+### 28. Função override não pode ter valor padrão no parâmetro
+- Kotlin proíbe default em override: `An overriding function is not allowed to specify default values for its parameters` (quebrou o build #152 da v1.5.8 em GeminiProvider/NvidiaProvider/OpenRouterProvider, que repetiram `onPartial: (String) -> Unit = {}`).
+- Regra: **o default fica SÓ na declaração da interface** (`AiProvider.chat`); nas implementações override, o parâmetro vai sem `= {}`.
+
+### 29. animateColorAsState não mora em animation.core
+- `androidx.compose.animation.core.animateColorAsState` não existe — o import correto é `androidx.compose.animation.animateColorAsState` (quebrou o build #152 da v1.5.8, `Unresolved reference` em SynapseScreens.kt).
+- Regra: **animateColorAsState vem de `androidx.compose.animation`**; `animateFloatAsState`/`animateFloat` sim são de `animation.core`.
