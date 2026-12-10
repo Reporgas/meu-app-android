@@ -35,6 +35,19 @@
             </intent-filter>
         </activity>
 
+        <!-- Arquivos TXT para compartilhar (v1.5.4): o botão "Salvar como
+             TXT" grava a resposta em cache/txt e abre a tela de envio
+             do Android (WhatsApp etc.) com o arquivo de verdade. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <receiver
             android:name=".receiver.ReminderReceiver"
             android:enabled="true"
