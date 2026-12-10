@@ -194,3 +194,11 @@ Quando um build falhar ou um bug aparecer:
 ### 42. ColumnScope/RowScope/BoxScope em tipo de lambda precisa do import
 - Build #164 (v1.6.0): 6x `Unresolved reference 'ColumnScope'` por um único import faltando — declaração + 5 call sites de SettingsSection.
 - Regra: **ao usar Scope como receiver de lambda, importar o Scope; um import faltando quebra vários pontos**.
+
+### 43. Texto do Compose não é selecionável nem copiável por padrão
+- Gustavo (v1.6.1): não conseguia copiar prompts nem mensagens no chat.
+- Regra: **texto copiável vai em `SelectionContainer`; bolha ganha toque longo (`combinedClickable` + `LocalClipboardManager` + Toast); código ``` ganha botão "Copiar" próprio**.
+
+### 44. FLAG_ACTIVITY_NEW_TASK tem que ir no intent do chooser, não no interno
+- "Salvar como TXT" (v1.6.1): arquivo salvo, tela de envio não abria — a flag estava no intent interno, mas o `createChooser` cria um intent novo sem as flags; sem NEW_TASK no chooser, o startActivity a partir do Application lança `AndroidRuntimeException`.
+- Regra: **por `addFlags(FLAG_ACTIVITY_NEW_TASK)` no intent do `createChooser`; registrar a exceção no log em vez de engoli-la no catch**.
