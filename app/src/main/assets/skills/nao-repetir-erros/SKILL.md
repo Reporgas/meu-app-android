@@ -202,3 +202,7 @@ Quando um build falhar ou um bug aparecer:
 ### 44. FLAG_ACTIVITY_NEW_TASK tem que ir no intent do chooser, não no interno
 - "Salvar como TXT" (v1.6.1): arquivo salvo, tela de envio não abria — a flag estava no intent interno, mas o `createChooser` cria um intent novo sem as flags; sem NEW_TASK no chooser, o startActivity a partir do Application lança `AndroidRuntimeException`.
 - Regra: **por `addFlags(FLAG_ACTIVITY_NEW_TASK)` no intent do `createChooser`; registrar a exceção no log em vez de engoli-la no catch**.
+
+### 45. AnnotatedString mora em androidx.compose.ui.text, não androidx.compose.text
+- Build #171 (v1.6.1): `Unresolved reference 'text'` — o import estava `androidx.compose.text.AnnotatedString` (pacote inexistente). O certo é `androidx.compose.ui.text.AnnotatedString`.
+- Regra: **AnnotatedString é androidx.compose.ui.text.AnnotatedString**.
