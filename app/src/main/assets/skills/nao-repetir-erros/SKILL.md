@@ -110,3 +110,11 @@ Quando um build falhar ou um bug aparecer:
 ### 19. Tema claro/escuro sem ligar as pontas
 - O Ultra usou `s.darkTheme` e `vm.setDarkTheme()` sem criar o campo no UiState, o setter no ViewModel, a chave no SettingsStore e a paleta clara no Theme.kt — e o `SynapseTheme` nem aceitava parâmetro de tema.
 - Regra: campo novo de tema (ou qualquer ajuste) precisa das 5 pontas: SettingsStore + UiState + ViewModel (load + setter) + tela de Ajustes + Theme/MainActivity. Faltar uma, o build quebra.
+
+### 20. Verbo conjugado não reconhecido no CommandParser
+- O parser de ligação só aceitava "ligar" e "ligue", mas o usuário fala "liga para..." — `CommandParser.parse("liga para 11999998888")` voltava `Unknown` e o teste `chainedCommandsSplit` falhava no build #132 (v1.5.5). O CI antigo não rodava testes, então o bug era invisível.
+- Regra: **aceitar o verbo conjugado ("liga ") além do infinitivo ("ligar")** no ramo de ligação. Testar o comando como o usuário fala, não só no infinitivo.
+
+### 21. Título do resultado de busca pegando o href em vez do texto do link
+- O `DuckDuckGoParser` usava `match.groupValues[1]` (o `href`, que é o redirecionador `/l/?uddg=...`) como título, quando o texto do link está em `groupValues[2]`. O teste `parseFindsTitleUrlAndSnippet` falhava no build #132: esperado "Tênis Bard", veio a URL de redirecionamento. A URL estava certa (o `unwrap` funcionava).
+- Regra: **em regex com 2 grupos, conferir qual grupo é href e qual é texto** — `groupValues[1]` é o primeiro grupo capturado, não "o conteúdo da tag".
