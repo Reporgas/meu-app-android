@@ -16,19 +16,27 @@ import java.net.URLEncoder
  */
 class GeminiClient {
 
+    /**
+     * Streaming de verdade (SSE): o endpoint :streamGenerateContent
+     * devolve um evento "data: {...}" por trecho gerado; cada trecho
+     * traz candidates[0].content.parts[].text. O texto acumulado vai
+     * para [onPartial] a cada trecho, para a bolha crescer na tela.
+     * Em erro HTTP, o errorStream é lido por completo como antes.
+     */
     suspend fun generate(
         apiKey: String,
         history: List<ChatMessage>,
         userText: String,
         facts: List<String>,
         model: String = "gemini-3.8-flash",
-        extraSystem: String = ""
+        extraSystem: String = "",
+        onPartial: (String) -> Unit = {}
     ): Result<String> =
         withContext(Dispatchers.IO) {
             try {
                 val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
                 val url = URL(
-                    "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$encodedKey"
+                    "https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse&key=$encodedKey"
                 )
                 val contextText = buildString {
                     append("Você é o Synapse, um assistente pessoal no celular do usuário. ")
@@ -56,20 +64,37 @@ class GeminiClient {
                 }
                 connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                 val code = connection.responseCode
-                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                val responseText = stream?.bufferedReader()?.readText() ?: ""
-                connection.disconnect()
                 if (code !in 200..299) {
-                    return@withContext Result.failure(Exception(geminiError(model, code, responseText)))
+                    val errorBody = connection.errorStream?.bufferedReader()?.readText() ?: ""
+                    connection.disconnect()
+                    return@withContext Result.failure(Exception(geminiError(model, code, errorBody)))
                 }
-                val root = JSONObject(responseText)
-                val candidates = root.optJSONArray("candidates")
-                val text = candidates?.optJSONObject(0)
-                    ?.optJSONObject("content")
-                    ?.optJSONArray("parts")
-                    ?.optJSONObject(0)
-                    ?.optString("text", "")
-                    ?.trim().orEmpty()
+                val accumulated = StringBuilder()
+                connection.inputStream.bufferedReader().useLines { lines ->
+                    for (line in lines) {
+                        val data = line.trim()
+                        if (!data.startsWith("data:")) continue
+                        val json = data.removePrefix("data:").trim()
+                        if (json == "[DONE]" || json.isEmpty()) continue
+                        val chunk = runCatching {
+                            JSONObject(json).optJSONArray("candidates")
+                                ?.optJSONObject(0)
+                                ?.optJSONObject("content")
+                                ?.optJSONArray("parts")
+                        }.getOrNull() ?: continue
+                        val piece = buildString {
+                            for (i in 0 until chunk.length()) {
+                                append(chunk.optJSONObject(i)?.optString("text", "").orEmpty())
+                            }
+                        }
+                        if (piece.isNotEmpty()) {
+                            accumulated.append(piece)
+                            onPartial(accumulated.toString())
+                        }
+                    }
+                }
+                connection.disconnect()
+                val text = accumulated.toString().trim()
                 if (text.isEmpty()) {
                     Result.failure(Exception("A IA não devolveu uma resposta. Tente de novo."))
                 } else {

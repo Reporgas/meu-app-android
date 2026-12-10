@@ -19,10 +19,11 @@ class GeminiProvider : AiProvider {
         messages: List<ChatMessage>,
         facts: List<String>,
         apiKey: String,
-        extraSystem: String
+        extraSystem: String,
+        onPartial: (String) -> Unit = {}
     ): Result<String> {
         val userText = messages.lastOrNull { it.role == "user" }?.text.orEmpty()
         val history = messages.dropLast(1)
-        return client.generate(apiKey, history, userText, facts, model.id, extraSystem)
+        return client.generate(apiKey, history, userText, facts, model.id, extraSystem, onPartial)
     }
 }

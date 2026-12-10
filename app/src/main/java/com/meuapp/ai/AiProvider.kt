@@ -22,12 +22,15 @@ interface AiProvider {
     /**
      * [extraSystem] is appended to the provider's system prompt for this
      * call only (tool schema, plan instruction, research instruction).
+     * [onPartial] is called with the accumulated reply text as each
+     * streaming chunk arrives (empty default: no streaming UI).
      */
     suspend fun chat(
         model: AiModel,
         messages: List<ChatMessage>,
         facts: List<String>,
         apiKey: String,
-        extraSystem: String = ""
+        extraSystem: String = "",
+        onPartial: (String) -> Unit = {}
     ): Result<String>
 }

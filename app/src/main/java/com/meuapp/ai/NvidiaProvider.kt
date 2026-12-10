@@ -34,7 +34,8 @@ class NvidiaProvider : AiProvider {
         messages: List<ChatMessage>,
         facts: List<String>,
         apiKey: String,
-        extraSystem: String
+        extraSystem: String,
+        onPartial: (String) -> Unit = {}
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val url = URL("https://integrate.api.nvidia.com/v1/chat/completions")
@@ -60,6 +61,9 @@ class NvidiaProvider : AiProvider {
                 put("model", model.id)
                 put("messages", apiMessages)
                 put("temperature", 0.7)
+                // Streaming (SSE): a resposta chega em eventos "data: {...}"
+                // com choices[0].delta.content; a bolha cresce na tela.
+                put("stream", true)
                 // Ultra is slow (~29 tok/s) and writes long code: give it
                 // room for a complete file and time to finish it.
                 if (ProjectContext.isUltra(model)) put("max_tokens", 32768)
@@ -74,18 +78,33 @@ class NvidiaProvider : AiProvider {
             }
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val responseText = stream?.bufferedReader()?.readText() ?: ""
-            connection.disconnect()
             if (code !in 200..299) {
-                return@withContext Result.failure(Exception(friendlyHttpError(code, responseText, model)))
+                val errorBody = connection.errorStream?.bufferedReader()?.readText() ?: ""
+                connection.disconnect()
+                return@withContext Result.failure(Exception(friendlyHttpError(code, errorBody, model)))
             }
-            val text = JSONObject(responseText)
-                .optJSONArray("choices")
-                ?.optJSONObject(0)
-                ?.optJSONObject("message")
-                ?.optString("content", "")
-                ?.trim().orEmpty()
+            val accumulated = StringBuilder()
+            connection.inputStream.bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    val data = line.trim()
+                    if (!data.startsWith("data:")) continue
+                    val json = data.removePrefix("data:").trim()
+                    if (json == "[DONE]" || json.isEmpty()) continue
+                    val piece = runCatching {
+                        JSONObject(json).optJSONArray("choices")
+                            ?.optJSONObject(0)
+                            ?.optJSONObject("delta")
+                            ?.optString("content", "")
+                            .orEmpty()
+                    }.getOrNull().orEmpty()
+                    if (piece.isNotEmpty()) {
+                        accumulated.append(piece)
+                        onPartial(accumulated.toString())
+                    }
+                }
+            }
+            connection.disconnect()
+            val text = accumulated.toString().trim()
             if (text.isEmpty()) {
                 Result.failure(Exception("A IA não devolveu uma resposta. Tente de novo."))
             } else {
