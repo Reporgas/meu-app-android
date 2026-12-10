@@ -1,6 +1,18 @@
-# Synapse v2.5
+# Synapse v2.5.3
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+
+## O que mudou na v2.5.3 — Correções seguras da auditoria do Ultra (v1.5.5)
+
+Esta versão corrige, de forma mínima e segura, os problemas que a auditoria do Nemotron Ultra apontou na v1.5.4 — **sem** o refatoramento grande (ChatOrchestrator) que o Ultra propôs, porque aquele código não compilava: usava campos que não existem no `SettingsStore`, funções privadas chamadas de fora e `./gradlew` (o repo não tem `gradlew`). Nada disso entrou aqui.
+
+- **Tema claro/escuro de verdade**: novo toggle "Tema escuro" em Ajustes, guardado criptografado no `SettingsStore` (`darkTheme`, padrão ligado). O `MainActivity` passa o tema para o `SynapseTheme`, que agora tem paleta clara de verdade (mesmo âmbar, versão clara). Desligar o toggle muda o app inteiro para o tema claro.
+- **Canais de notificação criados no `onCreate`**: o `MainActivity` cria os canais `synapse_alarms` e `synapse_reminders` (IMPORTANCE_HIGH) antes de qualquer receiver disparar. Os receivers continuam criando o próprio canal ao receber — criar duas vezes é seguro.
+- **Limites de contexto por provedor**: `ProjectContext` ganhou `MAX_PROJECT_CHARS_NIM` (600 mil), `MAX_PROJECT_CHARS_OPENROUTER` (120 mil), `MAX_PROJECT_CHARS_GEMINI` (120 mil) e `maxProjectCharsFor(providerId)`, com sobrecarga `buildProjectContext(project, providerId)`. O `buildProjectContext(project)` de sempre continua igual (limite NIM, 600 mil) — nenhum chamador mudou.
+- **CI roda os testes**: o workflow do GitHub Actions agora roda `gradle testDebugUnitTest` depois do build e sobe o relatório de testes (`test-report`, 7 dias). Continua usando `gradle`, **não** `./gradlew` — o repo não tem o arquivo `gradlew`.
+- **Testes corrigidos e novos (11 arquivos de teste: 9 originais + 2 novos)**: `SkillRegistryTest` esperava 26 skills e foi corrigido para **28 skills** (27 roteáveis + 1 core), com checagem de que `agir-por-gustavo` e `nao-repetir-erros` estão no catálogo; `AiRouterTest` perdeu a anotação `@Test` duplicada; novos `AttachmentMimeTest` e `ProjectContextTest`, ambos puros de JVM (sem Context Android falso).
+- **Contagem de skills corrigida**: são **28 skills**, não 27 — a mensagem de boas-vindas e o comentário no `SynapseViewModel` foram corrigidos.
+- **Sem mudança no resto**: anexo, TXT, roteador, modelos e telas continuam iguais aos da v1.5.4.
 
 ## O que mudou na v2.5.2 — Anexar arquivo no chat + Salvar como TXT (v1.5.4)
 
@@ -132,6 +144,6 @@ A inteligência dos modelos fica no servidor deles, não no APK — então a v2.
 
 Toda vez que algo é enviado para a branch `main`, o GitHub Actions compila o APK de depuração e o disponibiliza em Actions → Artifacts (`synapse-debug-apk`).
 
-- App: **Synapse 1.5.4** (versionCode 12)
+- App: **Synapse 1.5.5** (versionCode 13)
 - Pacote: `com.meuapp`
 - minSdk 24, compileSdk 34, targetSdk 34
