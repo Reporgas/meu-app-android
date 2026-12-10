@@ -7,6 +7,13 @@ on:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
+# Um push novo cancela os builds anteriores ainda rodando — cada arquivo
+# enviado vira um commit e cada commit dispara um build; sem isso, 5 arquivos
+# geram 5 builds ao mesmo tempo e o último fica esperando na fila.
+concurrency:
+  group: build-synapse
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
