@@ -8,8 +8,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.AlarmClock
+import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.meuapp.data.ReminderStore
 import com.meuapp.receiver.AlarmReceiver
 import com.meuapp.receiver.ReminderReceiver
 import java.util.Calendar
@@ -46,6 +49,7 @@ class PhoneActions(private val context: Context) {
      * com o motivo, em vez de uma mensagem genérica.
      */
     fun setAlarm(hour: Int, minute: Int, label: String): String {
+        ensureBatteryOptimizationExemption()
         val timeText = "%02d:%02d".format(hour, minute)
         val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
             putExtra(AlarmClock.EXTRA_HOUR, hour)
@@ -91,12 +95,13 @@ class PhoneActions(private val context: Context) {
                 context, requestCode, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+            val canExact = ensureExactAlarmPermission()
             if (canExact) {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pending)
             } else {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pending)
             }
+            ReminderStore.saveAlarm(context, timeText, label, cal.timeInMillis, requestCode)
             val labelText = if (label.isNotBlank()) " — \"$label\"" else ""
             "O app de relógio deste celular não aceitou o alarme, então criei o alarme aqui dentro: " +
                 "você recebe um aviso sonoro às $timeText$labelText. Quando tocar, é só dispensar a notificação."
@@ -123,6 +128,7 @@ class PhoneActions(private val context: Context) {
     }
 
     private fun scheduleReminderAt(text: String, triggerAt: Long, whenText: String): String {
+        ensureBatteryOptimizationExemption()
         return try {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val requestCode = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
@@ -135,15 +141,59 @@ class PhoneActions(private val context: Context) {
                 context, requestCode, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+            val canExact = ensureExactAlarmPermission()
             if (canExact) {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
             } else {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
             }
+            ReminderStore.saveReminder(context, text, triggerAt, requestCode)
             "Lembrete criado $whenText: \"$text\". Vou te avisar com uma notificação."
         } catch (_: Exception) {
             "Não consegui criar o lembrete. Verifique se o app pode enviar notificações."
+        }
+    }
+
+    /**
+     * Android 12+: sem a permissão de alarme exato, o alarme cai para
+     * setAndAllowWhileIdle (impreciso, pode não tocar na hora). Abre a
+     * tela de concessão uma vez e retorna false — o alarme desta vez
+     * usa o fallback impreciso, mas depois de conceder o próximo já
+     * usa setExactAndAllowWhileIdle.
+     */
+    private fun ensureExactAlarmPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        if (alarmManager.canScheduleExactAlarms()) return true
+        return try {
+            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * HyperOS/MIUI pode matar o alarme em repouso se o app estiver com
+     * otimização de bateria. Pede a isenção na primeira criação de
+     * alarme/lembrete; a tela pode não existir em alguns aparelhos.
+     */
+    private fun ensureBatteryOptimizationExemption() {
+        try {
+            val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (!powerManager.isIgnoringBatteryOptimizations(context.packageName)) {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            }
+        } catch (_: Exception) {
+            // Tela de isenção não existe neste aparelho — segue sem ela.
         }
     }
 
