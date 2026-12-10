@@ -1,47 +1,98 @@
 package com.meuapp.ui.theme
 
+import android.app.Activity
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 
-/**
- * Paleta sóbria, sem o visual "de IA": fundo neutro quente, texto quase
- * branco e um único acento contido (âmbar), usado só onde precisa chamar
- * atenção — aba selecionada, botão principal, estado. Nada de gradiente
- * roxo/azul, nada de cartão brilhando: o app precisa parecer uma
- * ferramenta profissional acabada, não uma demonstração.
- *
- * v1.5.5: tema claro de verdade, com o mesmo acento âmbar em versão
- * clara. O tema escuro continua sendo o padrão (SettingsStore.darkTheme
- * = true); o toggle fica em Ajustes.
- */
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFD9A05B),
-    onPrimary = Color(0xFF221503),
-    secondary = Color(0xFF8F8F84),
-    background = Color(0xFF101210),
-    surface = Color(0xFF1A1C1A),
-    surfaceVariant = Color(0xFF242824),
-    onBackground = Color(0xFFEDEDE8),
-    onSurface = Color(0xFFEDEDE8),
-    onSurfaceVariant = Color(0xFF9C9C92)
+// ==========================================
+// ColorSchemes
+// ==========================================
+private val DarkColorScheme = darkColorScheme(
+    primary = SynapsePrimary,
+    onPrimary = SynapseOnPrimary,
+    primaryContainer = SynapsePrimaryContainer,
+    onPrimaryContainer = SynapseOnPrimaryContainer,
+    background = SynapseBackground,
+    onBackground = SynapseOnBackground,
+    surface = SynapseSurface,
+    onSurface = SynapseOnSurface,
+    surfaceVariant = SynapseSurfaceVariant,
+    onSurfaceVariant = SynapseOnSurfaceVariant,
+    surfaceContainer = SynapseSurfaceContainer,
+    outline = SynapseOutline,
+    outlineVariant = SynapseOutlineVariant,
+    error = SynapseError,
+    onError = SynapseOnError,
+    errorContainer = SynapseErrorContainer,
+    onErrorContainer = SynapseOnErrorContainer
 )
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF9A6B2E),
-    onPrimary = Color(0xFFFFFFFF),
-    secondary = Color(0xFF6B6B63),
-    background = Color(0xFFF5F5F0),
-    surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFE8E8E0),
-    onBackground = Color(0xFF1A1C1A),
-    onSurface = Color(0xFF1A1C1A),
-    onSurfaceVariant = Color(0xFF4A4A42)
+private val LightColorScheme = lightColorScheme(
+    primary = SynapseLightPrimary,
+    onPrimary = SynapseLightOnPrimary,
+    primaryContainer = SynapseLightPrimaryContainer,
+    onPrimaryContainer = SynapseLightOnPrimaryContainer,
+    background = SynapseLightBackground,
+    onBackground = SynapseLightOnBackground,
+    surface = SynapseLightSurface,
+    onSurface = SynapseLightOnSurface,
+    surfaceVariant = SynapseLightSurfaceVariant,
+    onSurfaceVariant = SynapseLightOnSurfaceVariant,
+    surfaceContainer = SynapseLightSurfaceContainer,
+    outline = SynapseLightOutline,
+    outlineVariant = SynapseLightOutlineVariant,
+    error = SynapseLightError,
+    onError = SynapseLightOnError,
+    errorContainer = SynapseLightErrorContainer,
+    onErrorContainer = SynapseLightOnErrorContainer
 )
 
+// ==========================================
+// Shapes
+// ==========================================
+val SynapseShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(28.dp)
+)
+
+// ==========================================
+// SynapseTheme
+// ==========================================
 @Composable
-fun SynapseTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (darkTheme) DarkColors else LightColors, content = content)
+fun SynapseTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit
+) {
+    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+
+    // Ajusta a barra de status para combinar com o fundo
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as Activity).window
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
+
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = SynapseTypography,
+        shapes = SynapseShapes,
+        content = content
+    )
 }
