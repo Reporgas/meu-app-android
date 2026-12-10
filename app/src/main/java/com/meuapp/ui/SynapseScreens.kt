@@ -1,6 +1,7 @@
 package com.meuapp.ui
 
 import android.Manifest
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -65,6 +66,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -79,10 +81,14 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DarkMode
@@ -135,6 +141,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -291,6 +298,7 @@ fun SynapseApp(viewModel: SynapseViewModel) {
 // Início
 // ---------------------------------------------------------------------------
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeScreen(viewModel: SynapseViewModel) {
     val state by viewModel.state.collectAsState()
@@ -474,16 +482,27 @@ private fun HomeScreen(viewModel: SynapseViewModel) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     for (message in recent) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        // Prévia selecionável e copiável por toque longo
+                        // (mensagem inteira), como na bolha do chat (v1.6.1).
+                        val copyPreview = rememberCopyAction(message.text)
+                        Column(
+                            modifier = Modifier.combinedClickable(
+                                onClick = {},
+                                onLongClick = copyPreview
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 if (message.role == "user") "Você" else "Synapse",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Text(
-                                message.text.take(160),
-                                style = MaterialTheme.typography.bodyMedium
-                            )
+                            SelectionContainer {
+                                Text(
+                                    message.text.take(160),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
                         }
                     }
                 }
@@ -1123,9 +1142,123 @@ private fun ToolConsole(log: List<ToolLogEntry>) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Copiar mensagem / código (v1.6.1)
+// ---------------------------------------------------------------------------
+
+/**
+ * Ação de copiar para a área de transferência (v1.6.1): usada pelo
+ * toque longo na bolha (mensagem inteira) e pelo botão "Copiar" do
+ * bloco de código (só aquele código). Mostra o Toast confirmando.
+ */
+@Composable
+private fun rememberCopyAction(text: String, toastMessage: String = "Mensagem copiada"): () -> Unit {
+    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
+    return {
+        clipboardManager.setText(AnnotatedString(text))
+        Toast.makeText(context, toastMessage, Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** Um trecho da mensagem: texto normal ou bloco de código cercado por ```. */
+private sealed interface MessageSegment {
+    data class Text(val text: String) : MessageSegment
+    data class Code(val language: String, val code: String) : MessageSegment
+}
+
+private val CODE_FENCE_REGEX = Regex("```(\\w*)\\n(.*?)```", RegexOption.DOT_MATCHES_ALL)
+
+/**
+ * Divide a mensagem em texto normal e blocos de código (v1.6.1).
+ * Só vale cerca COMPLETA (``` abre e fecha): cerca sem fechar ou
+ * bloco vazio continua como texto normal — mensagem sem código não muda.
+ */
+private fun splitMessageSegments(text: String): List<MessageSegment> {
+    val segments = mutableListOf<MessageSegment>()
+    var lastEnd = 0
+    for (match in CODE_FENCE_REGEX.findAll(text)) {
+        if (match.range.first > lastEnd) {
+            segments.add(MessageSegment.Text(text.substring(lastEnd, match.range.first)))
+        }
+        val code = match.groupValues[2].trim('\n')
+        if (code.isBlank()) {
+            segments.add(MessageSegment.Text(match.value))
+        } else {
+            segments.add(MessageSegment.Code(match.groupValues[1], code))
+        }
+        lastEnd = match.range.last + 1
+    }
+    if (lastEnd < text.length) {
+        segments.add(MessageSegment.Text(text.substring(lastEnd)))
+    }
+    if (segments.isEmpty()) segments.add(MessageSegment.Text(text))
+    return segments
+}
+
+/**
+ * Bloco de código de uma resposta da IA (v1.6.1): fundo próprio,
+ * fonte monospace, botão "Copiar" no topo que copia SÓ esse código
+ * (Toast "Código copiado"). O código também é selecionável.
+ */
+@Composable
+private fun CodeBlock(code: String, language: String) {
+    val copyCode = rememberCopyAction(code, "Código copiado")
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (language.isNotBlank()) language else "código",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(onClick = copyCode) {
+                    Icon(
+                        Icons.Filled.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Copiar")
+                }
+            }
+            SelectionContainer {
+                Text(
+                    code,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(message: ChatMessage, onShareTxt: () -> Unit = {}) {
     val isUser = message.role == "user"
+    // Toque longo copia a mensagem inteira (v1.6.1). indication = null
+    // para o toque não mudar o visual da bolha (sem ripple).
+    val copyWholeMessage = rememberCopyAction(message.text)
+    val bubbleInteractionSource = remember { MutableInteractionSource() }
+    val bubbleLongPress = Modifier.combinedClickable(
+        interactionSource = bubbleInteractionSource,
+        indication = null,
+        onClick = {},
+        onLongClick = copyWholeMessage
+    )
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
@@ -1139,11 +1272,12 @@ private fun MessageBubble(message: ChatMessage, onShareTxt: () -> Unit = {}) {
         }
         if (message.isError) {
             // Erro da IA: cartão próprio, com borda e ícone de aviso — nunca um balão cinza comum.
+            // Texto selecionável e copiável por toque longo, como a bolha normal (v1.6.1).
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = Color.Transparent,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                modifier = Modifier.fillMaxWidth(0.85f)
+                modifier = Modifier.fillMaxWidth(0.85f).then(bubbleLongPress)
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
@@ -1155,11 +1289,13 @@ private fun MessageBubble(message: ChatMessage, onShareTxt: () -> Unit = {}) {
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(end = 8.dp).size(20.dp)
                     )
-                    Text(
-                        message.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
+                    SelectionContainer {
+                        Text(
+                            message.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
             return@Column
@@ -1177,18 +1313,29 @@ private fun MessageBubble(message: ChatMessage, onShareTxt: () -> Unit = {}) {
             shape = bubbleShape,
             color = if (isUser) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth(0.85f)
+            modifier = Modifier.fillMaxWidth(0.85f).then(bubbleLongPress)
         ) {
             Column(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(
-                    message.text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (isUser) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onSurface
-                )
+                // Texto normal selecionável; blocos ``` viram CodeBlock
+                // com botão "Copiar" próprio (v1.6.1). Sem cerca, é um
+                // único trecho de texto — igual a antes.
+                val segments = remember(message.text) { splitMessageSegments(message.text) }
+                for (segment in segments) {
+                    when (segment) {
+                        is MessageSegment.Text -> SelectionContainer {
+                            Text(
+                                segment.text,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (isUser) MaterialTheme.colorScheme.onPrimary
+                                else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        is MessageSegment.Code -> CodeBlock(code = segment.code, language = segment.language)
+                    }
+                }
                 if (!isUser && message.model.isNotBlank()) {
                     Text(
                         "— via ${message.model}",
