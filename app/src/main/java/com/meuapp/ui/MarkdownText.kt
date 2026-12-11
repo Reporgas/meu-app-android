@@ -264,4 +264,3 @@ private fun buildInlineAnnotated(text: String, linkColor: Color, codeBackground:
             }
         }
     }
-}
