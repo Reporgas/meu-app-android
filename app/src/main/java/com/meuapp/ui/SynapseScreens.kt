@@ -410,7 +410,7 @@ fun SynapseApp(viewModel: SynapseViewModel) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            "Synapse v1.7.2 · ${if (state.darkTheme) "Tema escuro" else "Tema claro"}",
+                            "Synapse v1.7.3 · ${if (state.darkTheme) "Tema escuro" else "Tema claro"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -2317,11 +2317,56 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
     var showNvidiaKey by remember { mutableStateOf(false) }
     var clearNvidiaKey by remember { mutableStateOf(false) }
     var neonText by remember(state.neonUrl) { mutableStateOf(state.neonUrl) }
+    var backupPassword by remember { mutableStateOf("") }
+    var backupPasswordConfirm by remember { mutableStateOf("") }
+    var restorePassword by remember { mutableStateOf("") }
+    var backupLocalError by remember { mutableStateOf<String?>(null) }
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) viewModel.exportBackup(uri, backupPassword)
+        backupPassword = ""
+        backupPasswordConfirm = ""
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.openBackup(uri, restorePassword)
+        restorePassword = ""
+    }
 
     // O salvamento das chaves é explícito (saveSettings só roda aqui),
     // por isso o botão fica fixo no rodapé. Os Switches de Preferências
     // salvam na hora, como antes.
     // Sem TopAppBar própria: o SynapseApp já tem a sua com hamburger e drawer.
+
+    state.backupPreview?.let { preview ->
+        val exportedText = if (preview.exportedAt > 0) {
+            SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date(preview.exportedAt))
+        } else {
+            "data desconhecida"
+        }
+        AlertDialog(
+            onDismissRequest = { viewModel.cancelRestoreBackup() },
+            title = { Text("Restaurar este backup?") },
+            text = {
+                Text(
+                    "Backup de $exportedText (Synapse ${preview.appVersion}): " +
+                        "${preview.conversationCount} conversa(s), ${preview.messageCount} mensagem(ns), " +
+                        "${preview.factCount} fato(s), ${preview.keyCount} chave(s) e " +
+                        "${preview.scheduledCount} lembrete(s).\n\n" +
+                        "Isso sobrescreve as chaves, ajustes, memória e histórico atuais deste celular."
+                )
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.confirmRestoreBackup() }) { Text("Sobrescrever e restaurar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.cancelRestoreBackup() }) { Text("Cancelar") }
+            }
+        )
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -2430,6 +2475,88 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+
+            // ---- Backup criptografado ----
+            SettingsSection(title = "Backup e conta") {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Atualizar o Synapse assinado não apaga nada. O backup é para trocar de celular " +
+                            "ou se algo der errado: um arquivo criptografado com as chaves, ajustes, " +
+                            "memória, histórico e lembretes. A senha é sua e não fica guardada no app. " +
+                            "Perdeu a senha, perdeu o backup.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedTextField(
+                        value = backupPassword,
+                        onValueChange = { backupPassword = it },
+                        label = { Text("Senha do backup (mínimo 8 caracteres)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    OutlinedTextField(
+                        value = backupPasswordConfirm,
+                        onValueChange = { backupPasswordConfirm = it },
+                        label = { Text("Repita a senha do backup") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    Button(
+                        onClick = {
+                            backupLocalError = when {
+                                backupPassword.length < 8 ->
+                                    "A senha do backup precisa de pelo menos 8 caracteres. Use uma frase que você lembra."
+                                backupPassword != backupPasswordConfirm ->
+                                    "As senhas não conferem. Digite a mesma senha nos dois campos."
+                                else -> null
+                            }
+                            if (backupLocalError == null) {
+                                val stamp = SimpleDateFormat("yyyyMMdd", Locale("pt", "BR")).format(Date())
+                                exportBackupLauncher.launch("synapse-backup-$stamp.synapsebackup")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(28.dp)
+                    ) { Text("Exportar backup criptografado") }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    OutlinedTextField(
+                        value = restorePassword,
+                        onValueChange = { restorePassword = it },
+                        label = { Text("Senha do backup para restaurar") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            if (restorePassword.isEmpty()) {
+                                backupLocalError = "Digite a senha do backup antes de escolher o arquivo."
+                            } else {
+                                backupLocalError = null
+                                importBackupLauncher.launch(arrayOf("*/*"))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(28.dp)
+                    ) { Text("Restaurar de um backup") }
+                    val notice = backupLocalError ?: state.backupNotice
+                    if (notice != null) {
+                        Text(
+                            notice,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
 
             // ---- Neon (opcional) ----
             SettingsSection(title = "Neon (opcional)") {

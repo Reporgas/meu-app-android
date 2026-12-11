@@ -1,6 +1,23 @@
-# Synapse v1.7.2 — "Abra o site" entende o contexto
+# Synapse v1.7.3 — Assinatura estável e backup criptografado
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+
+## O que mudou na v1.7.3
+
+- **Causa da chave sumindo, confirmada**: o build era `assembleDebug` sem assinatura configurada. Cada runner do GitHub Actions gerava uma debug keystore nova, a assinatura mudava a cada build, o Android recusava atualizar por cima e desinstalar apagava chaves, histórico e memória.
+- **Assinatura estável**: o APK entregue é o de release, assinado sempre com a mesma keystore guardada só nos GitHub Actions Secrets. Se faltar secret, o workflow falha dizendo o nome do que falta — nunca gera assinatura nova em silêncio. Cadastro e cuidados em `docs/ASSINATURA_BACKUP_E_CONTA.md`.
+- **Última desinstalação**: a v1.7.3 assinada não instala por cima da v1.7.2 debug. Desinstala uma última vez, instala a assinada, coloca as chaves uma vez e exporta o backup. Daí em diante toda atualização instala por cima e preserva tudo.
+- **Backup criptografado** em Ajustes → Backup e conta: exporta chaves, ajustes, memória, histórico e lembretes num arquivo `.synapsebackup` criptografado com senha definida no aparelho (AES-256-GCM + PBKDF2). Restaurar mostra prévia e só sobrescreve com confirmação. Sem a senha, ninguém abre o backup.
+- **Conta (fase seguinte)**: desenho em `docs/ASSINATURA_BACKUP_E_CONTA.md`. Recomendação: login Google com Firebase Spark (grátis, sem cartão) sincronizando o mesmo backup criptografado. Drive esbarra na cota e Supabase grátis pausa sem uso.
+- **Versão**: Synapse 1.7.3 (versionCode 23). Sem permissão nova e sem segredo no código.
+
+### Como testar no Poco X7 Pro
+
+1. Cadastrar os quatro secrets de assinatura no GitHub (guia no doc) e gerar o build.
+2. Desinstalar o Synapse atual uma última vez e instalar a v1.7.3 assinada.
+3. Colocar as chaves em Ajustes e exportar o backup criptografado para Downloads.
+4. Instalar a próxima versão assinada por cima: chaves, histórico e memória continuam, sem pedir chave.
+5. Restaurar o backup num teste: prévia aparece antes de sobrescrever, senha errada não abre.
 
 ## O que mudou na v1.7.2
 

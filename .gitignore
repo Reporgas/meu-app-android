@@ -10,3 +10,7 @@
 .cxx
 *.jks
 *.keystore
+*.p12
+keystore.properties
+*.synapsebackup
+*.jks.b64

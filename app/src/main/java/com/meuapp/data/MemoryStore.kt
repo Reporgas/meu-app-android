@@ -246,6 +246,35 @@ class MemoryStore(context: Context) {
         }
     }
 
+    /** Cópia profunda para o backup, sem expor as listas vivas. */
+    fun backupConversations(): List<Conversation> = synchronized(lock) {
+        conversations.map { conversation ->
+            conversation.copy(messages = conversation.messages.toMutableList())
+        }
+    }
+
+    fun backupActiveConversationId(): String = synchronized(lock) { activeConversationId }
+
+    fun backupFacts(): List<String> = synchronized(lock) { facts.toList() }
+
+    /** Restaura do backup. Só chamado depois da confirmação na tela. */
+    fun restoreBackup(
+        restoredConversations: List<Conversation>,
+        restoredActiveId: String,
+        restoredFacts: List<String>
+    ) {
+        synchronized(lock) {
+            conversations = restoredConversations
+                .map { it.copy(messages = it.messages.toMutableList()) }
+                .toMutableList()
+                .ifEmpty { mutableListOf(Conversation()) }
+            activeConversationId = conversations.firstOrNull { it.id == restoredActiveId }?.id
+                ?: conversations.maxByOrNull { it.updatedAt }!!.id
+            facts = restoredFacts.toMutableList()
+            saveLocked()
+        }
+    }
+
     fun clearAll() {
         synchronized(lock) {
             val fresh = Conversation()

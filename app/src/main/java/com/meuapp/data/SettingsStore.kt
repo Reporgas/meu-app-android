@@ -15,6 +15,17 @@ import androidx.security.crypto.MasterKey
  * cannot be created on a device, we fall back to plain private preferences
  * rather than crashing — the values still never leave the phone.
  */
+/** Foto dos ajustes para o backup criptografado. Nunca grave isto em claro. */
+data class SettingsSnapshot(
+    val geminiApiKey: String = "",
+    val openRouterApiKey: String = "",
+    val nvidiaApiKey: String = "",
+    val neonDatabaseUrl: String = "",
+    val realMode: Boolean = true,
+    val autoSkills: Boolean = true,
+    val darkTheme: Boolean = true
+)
+
 class SettingsStore(context: Context) {
 
     private val prefs: SharedPreferences = try {
@@ -82,6 +93,27 @@ class SettingsStore(context: Context) {
     var darkTheme: Boolean
         get() = prefs.getBoolean(KEY_DARK_THEME, true)
         set(value) = prefs.edit().putBoolean(KEY_DARK_THEME, value).apply()
+
+    fun snapshot(): SettingsSnapshot = SettingsSnapshot(
+        geminiApiKey = geminiApiKey,
+        openRouterApiKey = openRouterApiKey,
+        nvidiaApiKey = nvidiaApiKey,
+        neonDatabaseUrl = neonDatabaseUrl,
+        realMode = realMode,
+        autoSkills = autoSkills,
+        darkTheme = darkTheme
+    )
+
+    /** Restaura do backup. Só chamado depois da confirmação na tela. */
+    fun restore(snapshot: SettingsSnapshot) {
+        geminiApiKey = snapshot.geminiApiKey
+        openRouterApiKey = snapshot.openRouterApiKey
+        nvidiaApiKey = snapshot.nvidiaApiKey
+        neonDatabaseUrl = snapshot.neonDatabaseUrl
+        realMode = snapshot.realMode
+        autoSkills = snapshot.autoSkills
+        darkTheme = snapshot.darkTheme
+    }
 
     fun clearKey() {
         prefs.edit().remove(KEY_GEMINI).apply()

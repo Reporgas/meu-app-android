@@ -40,6 +40,9 @@ import java.io.File
 import com.meuapp.data.ChatMessage
 import com.meuapp.data.ConversationSummary
 import com.meuapp.data.MemoryStore
+import com.meuapp.data.BackupCrypto
+import com.meuapp.data.BackupSnapshot
+import com.meuapp.data.ReminderStore
 import com.meuapp.data.SettingsStore
 import com.meuapp.skills.Skill
 import com.meuapp.skills.SkillRegistry
@@ -56,6 +59,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val MAX_BACKUP_BYTES = 32 * 1024 * 1024
 
 enum class Tab { HOME, CHAT, APPS, CREATE, BROWSER, SKILLS, MEMORY, SETTINGS }
 
@@ -111,7 +116,22 @@ data class SynapseUiState(
      * executadas na última mensagem — limpo a cada novo envio. */
     val toolLog: List<ToolLogEntry> = emptyList(),
     /** Status discreto da geração (v1.7.0): Pensando/Escrevendo/ferramenta. */
-    val generationStatus: String = ""
+    val generationStatus: String = "",
+    /** Resultado da última exportação/restauração de backup, para Ajustes. */
+    val backupNotice: String? = null,
+    /** Prévia do backup aberto, aguardando confirmação para sobrescrever. */
+    val backupPreview: BackupPreview? = null
+)
+
+/** Resumo do backup aberto, mostrado antes de qualquer sobrescrita. */
+data class BackupPreview(
+    val exportedAt: Long,
+    val appVersion: String,
+    val conversationCount: Int,
+    val messageCount: Int,
+    val factCount: Int,
+    val keyCount: Int,
+    val scheduledCount: Int
 )
 
 class SynapseViewModel(application: Application) : AndroidViewModel(application) {
@@ -165,6 +185,9 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
      * segue o fluxo normal. Só em memória, nunca salvo.
      */
     private var pendingSiteChoices: List<RecentSiteResolver.Site> = emptyList()
+
+    /** Backup já descriptografado, só em memória, aguardando confirmação. */
+    private var pendingBackup: BackupSnapshot? = null
 
     /**
      * Lê um arquivo escolhido no seletor do Android e deixa pronto para
@@ -1361,6 +1384,133 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             }
         }
     }
+
+    /**
+     * Exporta backup criptografado (v1.7.3) para o arquivo escolhido no
+     * seletor do Android (Downloads, Drive, cartão). A senha é definida
+     * pelo Gustavo na tela e nunca é guardada.
+     */
+    fun exportBackup(uri: Uri, password: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val snapshot = BackupSnapshot(
+                    exportedAt = System.currentTimeMillis(),
+                    appVersion = "1.7.3",
+                    settings = settings.snapshot(),
+                    conversations = memory.backupConversations(),
+                    activeConversationId = memory.backupActiveConversationId(),
+                    facts = memory.backupFacts(),
+                    scheduledItems = ReminderStore.load(getApplication()),
+                    customSkills = emptyList()
+                )
+                val encrypted = BackupCrypto.encrypt(
+                    snapshot.toJson().toString().toByteArray(Charsets.UTF_8),
+                    password
+                )
+                val app = getApplication<Application>()
+                app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(encrypted) }
+                    ?: throw IllegalStateException("sem saída")
+                _state.update {
+                    it.copy(
+                        backupNotice = "Backup criptografado salvo com ${snapshot.conversations.size} conversa(s), " +
+                            "${snapshot.facts.size} fato(s) e ${snapshot.keyCount} chave(s). " +
+                            "Guarde o arquivo e a senha: sem a senha, ninguém abre o backup, nem o Synapse."
+                    )
+                }
+            } catch (e: IllegalArgumentException) {
+                _state.update { it.copy(backupNotice = e.message) }
+            } catch (_: Exception) {
+                _state.update {
+                    it.copy(backupNotice = "Não consegui salvar o backup. Tente de novo e escolha outra pasta.")
+                }
+            }
+        }
+    }
+
+    /**
+     * Abre e descriptografa o backup escolhido e mostra a prévia.
+     * Nada é sobrescrito aqui: só em [confirmRestoreBackup].
+     */
+    fun openBackup(uri: Uri, password: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val app = getApplication<Application>()
+                val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw BackupCrypto.BackupException("Não consegui ler esse arquivo.")
+                if (bytes.size > MAX_BACKUP_BYTES) {
+                    throw BackupCrypto.BackupException("Esse arquivo é grande demais para ser um backup do Synapse.")
+                }
+                val plain = BackupCrypto.decrypt(bytes, password)
+                val snapshot = BackupSnapshot.fromJson(
+                    org.json.JSONObject(String(plain, Charsets.UTF_8))
+                ) ?: throw BackupCrypto.BackupException("O conteúdo não é um backup válido do Synapse.")
+                pendingBackup = snapshot
+                _state.update {
+                    it.copy(
+                        backupNotice = null,
+                        backupPreview = BackupPreview(
+                            exportedAt = snapshot.exportedAt,
+                            appVersion = snapshot.appVersion,
+                            conversationCount = snapshot.conversations.size,
+                            messageCount = snapshot.messageCount,
+                            factCount = snapshot.facts.size,
+                            keyCount = snapshot.keyCount,
+                            scheduledCount = snapshot.scheduledItems.size
+                        )
+                    )
+                }
+            } catch (e: BackupCrypto.BackupException) {
+                pendingBackup = null
+                _state.update { it.copy(backupNotice = e.message, backupPreview = null) }
+            } catch (_: Exception) {
+                pendingBackup = null
+                _state.update {
+                    it.copy(
+                        backupNotice = "Não consegui abrir o backup. Confira o arquivo e a senha.",
+                        backupPreview = null
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelRestoreBackup() {
+        pendingBackup = null
+        _state.update { it.copy(backupPreview = null) }
+    }
+
+    /** Sobrescreve chaves, ajustes, memória e histórico com o backup confirmado. */
+    fun confirmRestoreBackup() {
+        val snapshot = pendingBackup ?: return
+        pendingBackup = null
+        viewModelScope.launch(Dispatchers.IO) {
+            settings.restore(snapshot.settings)
+            memory.restoreBackup(
+                snapshot.conversations,
+                snapshot.activeConversationId,
+                snapshot.facts
+            )
+            ReminderStore.restoreAll(getApplication(), snapshot.scheduledItems)
+            refreshConversationState()
+            _state.update {
+                it.copy(
+                    facts = memory.facts,
+                    hasGeminiKey = settings.hasGeminiKey,
+                    hasOpenRouterKey = settings.hasOpenRouterKey,
+                    hasNvidiaKey = settings.hasNvidiaKey,
+                    neonUrl = settings.neonDatabaseUrl,
+                    realMode = settings.realMode,
+                    autoSkills = settings.autoSkills,
+                    darkTheme = settings.darkTheme,
+                    keyBannerDismissed = false,
+                    backupPreview = null,
+                    backupNotice = "Backup restaurado: ${snapshot.conversations.size} conversa(s), " +
+                        "${snapshot.facts.size} fato(s) e ${snapshot.keyCount} chave(s) de volta."
+                )
+            }
+        }
+    }
+
 
     fun saveSettings(
         geminiKey: String,

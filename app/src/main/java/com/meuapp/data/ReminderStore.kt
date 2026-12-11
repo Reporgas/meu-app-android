@@ -81,6 +81,12 @@ object ReminderStore {
             .putString(KEY_ITEMS, array.toString()).apply()
     }
 
+    /** Restaura do backup e reagenda o que ainda não venceu. */
+    fun restoreAll(context: Context, items: List<ScheduledItem>) {
+        persist(context, items)
+        rescheduleAll(context)
+    }
+
     /** Reagenda tudo que ainda não venceu (chamado pelo BootReceiver). */
     fun rescheduleAll(context: Context) {
         val now = System.currentTimeMillis()
