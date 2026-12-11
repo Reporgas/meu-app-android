@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -133,7 +134,7 @@ private fun MarkdownCodeBlock(block: MarkdownBlock.Code) {
                 TextButton(onClick = {
                     clipboard.setText(AnnotatedString(block.code))
                     Toast.makeText(context, "Código copiado", Toast.LENGTH_SHORT).show()
-                }) {
+                }, modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Copiar")

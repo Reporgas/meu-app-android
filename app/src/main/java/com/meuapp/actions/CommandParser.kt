@@ -3,9 +3,23 @@ package com.meuapp.actions
 /**
  * Parses simple Portuguese commands from the chat.
  *
- * Priority in v1 is opening apps and executing actions, so those patterns
- * are checked first. A message can chain actions with "e depois" or
- * "depois" (for example: "abre o WhatsApp e depois liga para a Maria").
+ * Local actions are intentionally conservative: they only fire for a short,
+ * clear imperative command anchored at the start of the message (an initial
+ * "por favor" is allowed). Anything else returns [ParsedAction.Unknown] so
+ * the AI handles it. In particular, a long pasted prompt, markdown/code,
+ * a question, or several sentences must never be hijacked just because it
+ * contains words such as "ligar", "abrir", "alarme" or "lembrete", or a
+ * date/number somewhere in the middle. Attachments are handled by the
+ * ViewModel, not here.
+ *
+ * Chosen limits (characters / words, single line, single sentence):
+ * - general local command: 180 / 30
+ * - call: 64 / 8, open app: 64 / 9, alarm: 80 / 14
+ * - reminder: 140 / 24, save fact: 180 / 30
+ * - chained commands ("... e depois ..."): 220 / 36 in total, and every
+ *   part must itself parse as a valid local command
+ * - list facts: only the exact short phrases in [listFactsPhrases] (this is
+ *   the one intentional exception to "questions go to the AI")
  */
 sealed class ParsedAction {
     data class OpenApp(val appName: String) : ParsedAction()
@@ -20,75 +34,432 @@ sealed class ParsedAction {
 
 object CommandParser {
 
-    private val timePattern = Regex("(\\d{1,2})[:h](\\d{2})")
-    private val hourOnlyPattern = Regex("às\\s+(\\d{1,2})\\b")
-    private val minutesPattern = Regex("(\\d+)\\s*min")
-    private val hoursPattern = Regex("(\\d+)\\s*horas?")
+    private const val MAX_LOCAL_CHARS = 180
+    private const val MAX_LOCAL_WORDS = 30
+    private const val MAX_CHAINED_CHARS = 220
+    private const val MAX_CHAINED_WORDS = 36
 
-    /** Splits chained commands ("... e depois ...") into individual parts. */
+    private val timePattern = Regex("""(?<!\d)(\d{1,2})[:h](\d{2})(?!\d)""")
+    private val hourHPattern = Regex("""(?<!\d)(\d{1,2})h(?!\d)""")
+    private val hourOnlyPattern = Regex("""\bàs\s+(\d{1,2})\b""")
+
+    private val leadingPorFavor = Regex("""(?i)^por favor[,!]?\s+""")
+    private val trailingPorFavor = Regex("""(?i)[,\s]+por favor$""")
+
+    private val listFactsPhrases = setOf(
+        "o que você lembra",
+        "o que voce lembra",
+        "o que você lembra sobre mim",
+        "o que voce lembra sobre mim",
+        "o que você guardou",
+        "o que voce guardou",
+        "o que sabe sobre mim",
+        "memória",
+        "memoria"
+    )
+    private val listFactsPattern = Regex(
+        """(?i)^(liste|listar|mostre|mostra|exiba)\s+(os\s+|as\s+)?(fatos|memórias|memorias)(\s+salvos?)?$"""
+    )
+
+    // Valid Brazilian area codes (DDDs).
+    private val validDdds = setOf(
+        11, 12, 13, 14, 15, 16, 17, 18, 19,
+        21, 22, 24, 27, 28,
+        31, 32, 33, 34, 35, 37, 38,
+        41, 42, 43, 44, 45, 46, 47, 48, 49,
+        51, 53, 54, 55,
+        61, 62, 63, 64, 65, 66, 67, 68, 69,
+        71, 73, 74, 75, 77, 79,
+        81, 82, 83, 84, 85, 86, 87, 88, 89,
+        91, 92, 93, 94, 95, 96, 97, 98, 99
+    )
+
+    /**
+     * Splits chained commands ("... e depois ...") into individual parts.
+     *
+     * A long text, prompt, markdown/code, question or multi-sentence text is
+     * never sliced: the original text is returned as a single part, which
+     * [parse] then returns as [ParsedAction.Unknown] for the AI. A split is
+     * only accepted when every part is itself a valid local command.
+     */
     fun splitChained(text: String): List<String> {
-        val chained = text.split(Regex("(?i)\\s+e depois\\s+|\\s+depois\\s+"))
-        if (chained.size > 1) return chained.map { it.trim() }.filter { it.isNotEmpty() }
-        // "abre o WhatsApp e liga para..." — split on " e " only when both sides start with an action verb.
-        val andParts = text.split(Regex("(?i)\\s+e\\s+"))
-        if (andParts.size == 2 && startsWithActionVerb(andParts[1])) return andParts.map { it.trim() }
+        if (!isShortLocalCandidate(text, MAX_CHAINED_CHARS, MAX_CHAINED_WORDS)) {
+            return listOf(text)
+        }
+
+        val depoisParts = text.split(Regex("""(?i)\s+(?:e\s+)?depois\s+"""))
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        if (depoisParts.size > 1) {
+            return if (depoisParts.all { startsWithActionVerb(it) } &&
+                depoisParts.all { parse(it) !is ParsedAction.Unknown }
+            ) {
+                depoisParts
+            } else {
+                listOf(text)
+            }
+        }
+
+        // "abre o WhatsApp e liga para..." — split on " e " only when every
+        // side starts with an action verb and parses as a local command.
+        val andParts = text.split(Regex("""(?i)\s+e\s+"""))
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        if (andParts.size > 1 && andParts.all { startsWithActionVerb(it) } &&
+            andParts.all { parse(it) !is ParsedAction.Unknown }
+        ) {
+            return andParts
+        }
         return listOf(text)
     }
 
     private fun startsWithActionVerb(part: String): Boolean {
-        val lower = part.trim().lowercase()
-        return lower.startsWith("abr") || lower.startsWith("lig") || lower.startsWith("alarm") ||
-            lower.startsWith("lembr") || lower.startsWith("cri") || lower.startsWith("cham")
+        val lower = stripLeadingPorFavor(part.trim()).lowercase()
+        return Regex(
+            """^(abre|abra|abrir|liga|ligue|ligar|chama|chame|chamar|alarme|despertador|""" +
+                """lembre|lembrete|cria|crie|criar|coloca|coloque|colocar|guarde|salve|""" +
+                """acorda|acordar|me\s+acorda|me\s+lembre|liste|listar|mostre|mostra)\b"""
+        ).containsMatchIn(lower)
     }
 
     fun parse(rawText: String): ParsedAction {
         val text = rawText.trim()
-        val lower = text.lowercase()
+        if (text.isEmpty()) return ParsedAction.Unknown
 
-        if (lower.startsWith("lembre-se") || lower.startsWith("guarde") || lower.startsWith("salve")) {
-            val fact = text.replace(Regex("(?i)^(lembre-se|guarde|salve)\\s+(que\\s+)?"), "").trim()
-            if (fact.isNotEmpty()) return ParsedAction.SaveFact(fact)
-        }
-        if (lower.contains("o que você lembra") || lower.contains("o que voce lembra") ||
-            lower.contains("o que sabe sobre mim") || lower == "memória" || lower == "memoria"
-        ) {
-            return ParsedAction.ListFacts
+        // Exact short phrases only; a longer question mentioning memory
+        // falls through to the general gate and goes to the AI.
+        if (isListFactsCommand(text)) return ParsedAction.ListFacts
+
+        if (!isShortLocalCandidate(text, MAX_LOCAL_CHARS, MAX_LOCAL_WORDS)) {
+            return ParsedAction.Unknown
         }
 
-        if (lower.contains("alarme") || lower.contains("acordar") || lower.contains("despertador")) {
-            val time = findTime(lower)
-            if (time != null) {
-                val label = text.replace(Regex("(?i)alarme|despertador|acordar|às|as"), "").trim()
-                return ParsedAction.SetAlarm(time.first, time.second, label)
-            }
-        }
+        val core = stripLeadingPorFavor(text).trim().trimEnd('.', '!', ' ')
+        // Save-fact content may legitimately end in "por favor"; the other
+        // commands treat it as politeness, not as part of the argument.
+        val politeCore = trailingPorFavor.replace(core, "").trim()
 
-        if (lower.contains("lembre") || lower.contains("lembrar")) {
-            val minutes = minutesPattern.find(lower)?.groupValues?.get(1)?.toIntOrNull()
-            val hours = hoursPattern.find(lower)?.groupValues?.get(1)?.toIntOrNull()
-            val time = findTime(lower)
-            val reminderText = extractReminderText(text)
-            if (minutes != null) return ParsedAction.Reminder(reminderText, minutes)
-            if (hours != null) return ParsedAction.Reminder(reminderText, hours * 60)
-            if (time != null) return ParsedAction.ReminderAt(reminderText, time.first, time.second)
-            if (reminderText.isNotEmpty()) return ParsedAction.Reminder(reminderText, 30)
-        }
-
-        if (lower.contains("ligar") || lower.contains("ligue") || lower.contains("chamar") || lower.contains("chame") ||
-            lower.startsWith("liga ") || lower.contains(" liga ")
-        ) {
-            val digits = extractDigits(text)
-            if (digits.length >= 8) {
-                return ParsedAction.Call(displayNumber = digits, digits = digits)
-            }
-        }
-
-        if (lower.startsWith("abr") || lower.contains(" abrir ")) {
-            val name = extractAppName(text)
-            if (name.isNotEmpty()) return ParsedAction.OpenApp(name)
-        }
+        parseSaveFact(core)?.let { return it }
+        parseCall(politeCore)?.let { return it }
+        parseAlarm(politeCore)?.let { return it }
+        parseReminder(politeCore)?.let { return it }
+        parseOpenApp(politeCore)?.let { return it }
 
         return ParsedAction.Unknown
+    }
+
+    // ------------------------------------------------------------------
+    // General gate
+    // ------------------------------------------------------------------
+
+    /**
+     * True only for a short, single-line, single-sentence, non-question
+     * text without markdown/code markers. This is what keeps a pasted
+     * master prompt (which mentions "ligar", dates, apps, alarms and
+     * reminders) away from the local actions.
+     */
+    private fun isShortLocalCandidate(text: String, maxChars: Int, maxWords: Int): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.length > maxChars) return false
+        if (wordCount(trimmed) > maxWords) return false
+        if (trimmed.contains('\n') || trimmed.contains('\r')) return false
+        if (trimmed.contains('?')) return false
+
+        // Markdown / code / markup markers never appear in a short command.
+        val markers = listOf("`", "**", "__", "##", "](", "://", "<", ">", "{", "}", ";", "=>", "|")
+        if (markers.any { trimmed.contains(it) }) return false
+        if (trimmed.startsWith("#") || trimmed.startsWith(">") ||
+            trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ")
+        ) {
+            return false
+        }
+
+        // More than one sentence (a terminator that is not at the very end)
+        // means prose/prompt, not a command. Dots inside a version such as
+        // "1.7.1" are not followed by a space, so they do not count.
+        val withoutFinalTerminator = trimmed.trimEnd('.', '!', ' ')
+        if (Regex("""[.!](\s|$)""").containsMatchIn(withoutFinalTerminator)) return false
+
+        return true
+    }
+
+    private fun withinLimit(text: String, maxChars: Int, maxWords: Int): Boolean =
+        text.length <= maxChars && wordCount(text) <= maxWords
+
+    private fun wordCount(text: String): Int =
+        text.trim().split(Regex("""\s+""")).count { it.isNotEmpty() }
+
+    private fun stripLeadingPorFavor(text: String): String =
+        leadingPorFavor.replace(text, "")
+
+    private fun isListFactsCommand(text: String): Boolean {
+        if (text.length > 48 || text.contains('\n')) return false
+        var normalized = stripLeadingPorFavor(text.trim()).lowercase().trim()
+        normalized = normalized.trimEnd('?', '.', '!', ' ')
+        normalized = trailingPorFavor.replace(normalized, "").trim()
+        return normalized in listFactsPhrases || listFactsPattern.matches(normalized)
+    }
+
+    // ------------------------------------------------------------------
+    // Save fact: "lembre-se que ..." (short, single sentence)
+    // ------------------------------------------------------------------
+
+    private fun parseSaveFact(core: String): ParsedAction? {
+        // General gate already applied the 180 chars / 30 words limit, so a
+        // long multi-sentence text starting with "lembre-se que" never
+        // reaches here.
+        val lembreSe = Regex("""(?i)^lembre-se(?:\s+(?:de\s+)?que|\s+de)?\s+(.+)$""")
+        val guardeSalve = Regex("""(?i)^(?:guarde|salve)(?:\s+que\s+|:\s*)(.+)$""")
+        val fact = (lembreSe.find(core) ?: guardeSalve.find(core))
+            ?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', ' ')
+            ?: return null
+        if (fact.length < 2 || wordCount(fact) > 28) return null
+        return ParsedAction.SaveFact(fact)
+    }
+
+    // ------------------------------------------------------------------
+    // Call: anchored verb + plausible Brazilian number
+    // ------------------------------------------------------------------
+
+    private fun parseCall(core: String): ParsedAction? {
+        if (!withinLimit(core, 64, 8)) return null
+        val match = Regex(
+            """(?i)^(ligar|ligue|liga|chamar|chame|chama)(?:\s+(para|pra|pro))?\s+(.+)$"""
+        ).find(core) ?: return null
+
+        var target = match.groupValues[3].trim().trimEnd('.', '!', ' ')
+        // "liga para o número (11) 99999-8888"
+        target = Regex("""(?i)^(?:o\s+)?(?:número|numero|telefone)\s+""").replace(target, "").trim()
+
+        parseBrazilianPhone(target)?.let { digits ->
+            return ParsedAction.Call(displayNumber = target, digits = digits)
+        }
+
+        // Short contact name plus a number: "liga para Maria 11999998888".
+        // A contact name alone is not a Call: there is no number to dial
+        // and no contact resolver here, so it goes to the AI instead.
+        val contactMatch = Regex(
+            """^([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,2})\s+""" +
+                """(?:(?:no|na|em|pelo|pela)\s+)?(\+?\d[\d\s().-]*\d)$"""
+        ).find(target) ?: return null
+        val contact = contactMatch.groupValues[1].lowercase()
+        if (contact in setOf("o", "a", "um", "uma", "para", "pra", "pro", "agora", "hoje")) {
+            return null
+        }
+        val digits = parseBrazilianPhone(contactMatch.groupValues[2].trim()) ?: return null
+        return ParsedAction.Call(displayNumber = target, digits = digits)
+    }
+
+    /**
+     * Returns the dialable digits for a plausible Brazilian number, or null.
+     *
+     * Accepted: optional +55 (or plain 55) country code, a valid DDD with
+     * optional parentheses, spaces/hyphens/dots as separators, a 9-digit
+     * mobile starting with 9 or an 8-digit landline starting with 2-5, a
+     * local number without DDD in those same shapes, and 0800 numbers.
+     * Dates ("2026-12-11", "20261211"), years, versions and any other digit
+     * sequence are rejected.
+     */
+    private fun parseBrazilianPhone(candidate: String): String? {
+        val value = candidate.trim()
+        if (value.isEmpty()) return null
+
+        // Date-like sequences are never phone numbers.
+        if (Regex("""^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$""").matches(value)) return null
+        if (Regex("""^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$""").matches(value)) return null
+        if (Regex("""^(19|20)\d{6}$""").matches(value)) return null
+
+        if (Regex("""^0800[\s.-]?\d{3}[\s.-]?\d{4}$""").matches(value)) {
+            return value.filter(Char::isDigit)
+        }
+
+        val withDdd = Regex(
+            """^(?:\+55\s*)?(?:\(\d{2}\)|\d{2})[\s.-]?\d{4,5}[\s.-]?\d{4}$"""
+        )
+        val countrySpaced = Regex(
+            """^55\s+(?:\(\d{2}\)|\d{2})[\s.-]?\d{4,5}[\s.-]?\d{4}$"""
+        )
+        val countryPlain = Regex("""^55\d{10,11}$""")
+        val local = Regex("""^\d{4,5}[\s.-]?\d{4}$""")
+        if (!withDdd.matches(value) && !countrySpaced.matches(value) &&
+            !countryPlain.matches(value) && !local.matches(value)
+        ) {
+            return null
+        }
+
+        val hasPlus = value.startsWith("+")
+        var digits = value.filter(Char::isDigit)
+
+        // Country code: "+55 ..." always, plain "55" only when the total
+        // length proves it (12/13 digits), so DDD 55 numbers still work.
+        if (hasPlus) {
+            if (!digits.startsWith("55") || digits.length !in 12..13) return null
+            digits = digits.drop(2)
+        } else if (digits.startsWith("55") && digits.length in 12..13) {
+            digits = digits.drop(2)
+        }
+
+        return when (digits.length) {
+            11 -> { // DDD + mobile
+                val ddd = digits.substring(0, 2).toIntOrNull() ?: return null
+                if (ddd in validDdds && digits[2] == '9') {
+                    if (hasPlus) "+55$digits" else digits
+                } else {
+                    null
+                }
+            }
+            10 -> { // DDD + landline
+                val ddd = digits.substring(0, 2).toIntOrNull() ?: return null
+                if (ddd in validDdds && digits[2] in '2'..'5') {
+                    if (hasPlus) "+55$digits" else digits
+                } else {
+                    null
+                }
+            }
+            9 -> if (digits[0] == '9') digits else null // local mobile
+            8 -> if (digits[0] in '2'..'5') digits else null // local landline
+            else -> null
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Alarm: anchored "alarme/despertador/acorda" + time
+    // ------------------------------------------------------------------
+
+    private fun parseAlarm(core: String): ParsedAction? {
+        if (!withinLimit(core, 80, 14)) return null
+        val match = Regex(
+            """(?i)^(?:me\s+acorda|acorda(?:-me)?|acordar|""" +
+                """(?:(?:cria|crie|criar|coloca|coloque|colocar|define|defina|definir|""" +
+                """marca|marque|marcar|ativa|ative|ativar|programa|programe|programar)\s+)?""" +
+                """(?:um\s+)?(?:alarme|despertador))\s+""" +
+                """(?:para\s+(?:às\s+|as\s+)?|às\s+|as\s+)?""" +
+                """(\d{1,2})(?:[:h](\d{2})|h)?\b\s*""" +
+                """(?:para\s+|com\s+(?:o\s+)?(?:nome|rótulo|rotulo)\s+)?(.*)$"""
+        ).find(core) ?: return null
+
+        val hour = match.groupValues[1].toIntOrNull() ?: return null
+        val minute = match.groupValues[2].let { if (it.isEmpty()) 0 else it.toIntOrNull() }
+            ?: return null
+        if (hour !in 0..23 || minute !in 0..59) return null
+
+        var label = match.groupValues[3].trim().trimEnd('.', '!', ' ')
+        if (label.equals("amanhã", ignoreCase = true) ||
+            label.equals("amanha", ignoreCase = true)
+        ) {
+            label = ""
+        }
+        // A leftover date/number or a long tail means this was not a plain
+        // alarm command; let the AI deal with it.
+        if (wordCount(label) > 6) return null
+        if (Regex("""\d{4}-\d{2}-\d{2}""").containsMatchIn(label)) return null
+        return ParsedAction.SetAlarm(hour, minute, label)
+    }
+
+    // ------------------------------------------------------------------
+    // Reminder: anchored "lembre-me/me lembre/lembrete" + short text
+    // ------------------------------------------------------------------
+
+    private fun parseReminder(core: String): ParsedAction? {
+        if (!withinLimit(core, 140, 24)) return null
+        val match = Regex(
+            """(?i)^(?:me\s+lembre|lembre-me|lembre|""" +
+                """(?:cria|crie|criar|coloca|coloque|colocar)\s+(?:um\s+)?lembrete|lembrete)""" +
+                """\b\s*(?:de\s+|para\s+|:\s*)?(.+)$"""
+        ).find(core) ?: return null
+
+        var content = match.groupValues[1].trim().trimEnd('.', '!', ' ')
+        content = Regex("""(?i)^que\s+""").replace(content, "").trim()
+        if (content.isEmpty()) return null
+
+        // Dates this parser cannot represent must not become a wrong
+        // reminder today/in 30 minutes; the AI handles them.
+        val lowerContent = content.lowercase()
+        if (Regex("""\b(amanhã|amanha|semana que vem|mês que vem|mes que vem)\b""")
+                .containsMatchIn(lowerContent) ||
+            Regex("""\b\d{4}-\d{2}-\d{2}\b""").containsMatchIn(lowerContent) ||
+            Regex("""\bdia\s+\d{1,2}\b""").containsMatchIn(lowerContent)
+        ) {
+            return null
+        }
+
+        // "... em 10 minutos" / "... daqui a 1 hora" / "... em 2 dias"
+        val delayMatch = Regex(
+            """(?i)^(.+?)\s+(?:em|daqui a|dentro de)\s+(\d{1,4})\s*""" +
+                """(minutos?|min|horas?|h|dias?)$"""
+        ).find(content)
+        if (delayMatch != null) {
+            val text = cleanReminderText(delayMatch.groupValues[1]) ?: return null
+            val amount = delayMatch.groupValues[2].toIntOrNull() ?: return null
+            val unit = delayMatch.groupValues[3].lowercase()
+            val delayMinutes = when {
+                unit.startsWith("min") -> amount
+                unit.startsWith("hora") || unit == "h" -> amount * 60
+                else -> amount * 24 * 60 // dias
+            }
+            if (delayMinutes !in 1..(30 * 24 * 60)) return null
+            return ParsedAction.Reminder(text, delayMinutes)
+        }
+
+        // "... às 7:30"
+        val atMatch = Regex(
+            """(?i)^(.+?)\s+(?:para\s+)?(?:às|as)\s+(\d{1,2})(?:[:h](\d{2})|h)?$"""
+        ).find(content)
+        if (atMatch != null) {
+            val text = cleanReminderText(atMatch.groupValues[1]) ?: return null
+            val hour = atMatch.groupValues[2].toIntOrNull() ?: return null
+            val minute = atMatch.groupValues[3]
+                .let { if (it.isEmpty()) 0 else it.toIntOrNull() } ?: return null
+            if (hour !in 0..23 || minute !in 0..59) return null
+            return ParsedAction.ReminderAt(text, hour, minute)
+        }
+
+        // A time/delay expression somewhere else in the text is ambiguous;
+        // do not silently fall back to the 30-minute default.
+        if (findTime(lowerContent) != null ||
+            Regex("""\b(em|daqui a|dentro de)\s+\d""").containsMatchIn(lowerContent) ||
+            Regex("""\d+\s*(min|horas?)\b""").containsMatchIn(lowerContent)
+        ) {
+            return null
+        }
+
+        val text = cleanReminderText(content) ?: return null
+        return ParsedAction.Reminder(text, 30)
+    }
+
+    private fun cleanReminderText(raw: String): String? {
+        val text = raw.trim().trimEnd('.', '!', ' ', ',')
+            .replace(Regex("""(?i)\s+para$"""), "").trim()
+        if (text.isEmpty() || text.length > 110 || wordCount(text) > 18) return null
+        if (text.all { it.isDigit() || it in ":h.-/ " }) return null
+        return text
+    }
+
+    // ------------------------------------------------------------------
+    // Open app: anchored verb + short app name
+    // ------------------------------------------------------------------
+
+    private fun parseOpenApp(core: String): ParsedAction? {
+        if (!withinLimit(core, 64, 9)) return null
+        val match = Regex(
+            """(?i)^(abre|abra|abrir|open)\s+(?:o\s+|a\s+|um\s+|uma\s+)?""" +
+                """(?:aplicativo\s+|app\s+)?(.+)$"""
+        ).find(core) ?: return null
+
+        val name = match.groupValues[2].trim().trimEnd('.', '!', ' ')
+        if (name.isEmpty() || name.length > 40 || wordCount(name) > 5) return null
+        if (!Regex("""^[\p{L}\p{N}][\p{L}\p{N} +.\-']*$""").matches(name)) return null
+        if (name.none { it.isLetter() }) return null // date/version/number, not an app
+
+        // "abre o WhatsApp para mandar mensagem" is a request for the AI,
+        // not just opening the app. ("Banco do Brasil" / "Pão de Açúcar"
+        // stay valid: de/do/da are allowed inside a name.)
+        val nameWords = name.lowercase().split(Regex("""\s+"""))
+        val requestWords = setOf(
+            "para", "pra", "pro", "e", "que", "quando", "como", "se",
+            "depois", "porque", "manda", "mande", "envia", "envie"
+        )
+        if (nameWords.any { it in requestWords }) return null
+
+        return ParsedAction.OpenApp(name)
     }
 
     fun findTime(lower: String): Pair<Int, Int>? {
@@ -97,29 +468,14 @@ object CommandParser {
             val m = it.groupValues[2].toIntOrNull() ?: return null
             if (h in 0..23 && m in 0..59) return h to m
         }
+        hourHPattern.find(lower)?.let {
+            val h = it.groupValues[1].toIntOrNull() ?: return null
+            if (h in 0..23) return h to 0
+        }
         hourOnlyPattern.find(lower)?.let {
             val h = it.groupValues[1].toIntOrNull() ?: return null
             if (h in 0..23) return h to 0
         }
         return null
-    }
-
-    private fun extractReminderText(text: String): String {
-        var cleaned = text.replace(Regex("(?i)(me\\s+)?lembre(-me)?(\\s+de)?|lembrar|lembrete"), "").trim()
-        cleaned = cleaned.replace(Regex("(?i)\\s+em\\s+\\d+\\s*min.*$|\\s+daqui\\s+a\\s+\\d+.*$|\\s+às\\s+\\d+.*$"), "").trim()
-        return cleaned
-    }
-
-    private fun extractAppName(text: String): String {
-        var cleaned = text.replace(Regex("(?i)^(abrir|abra|abre|open)\\s+(o\\s+)?(aplicativo\\s+|app\\s+)?"), "").trim()
-        cleaned = cleaned.replace(Regex("(?i)\\s+por favor\\.?$"), "").trim()
-        return cleaned.trimEnd('.', '!')
-    }
-
-    private fun extractDigits(text: String): String {
-        // Keep the longest digit run (with optional leading +).
-        val candidates = Regex("\\+?\\d[\\d\\s().-]{6,}\\d").findAll(text).map { it.value }.toList()
-        val best = candidates.maxByOrNull { it.filter(Char::isDigit).length } ?: return ""
-        return best.filter { it.isDigit() || it == '+' }
     }
 }

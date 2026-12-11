@@ -1,6 +1,26 @@
 package com.meuapp.ui
 
 import android.Manifest
+import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import com.meuapp.data.ConversationSummary
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.foundation.layout.widthIn
+import androidx.activity.compose.BackHandler
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -85,7 +105,6 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.AnnotatedString
@@ -118,8 +137,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -163,141 +180,689 @@ import com.meuapp.ai.ModelCatalog
 import com.meuapp.data.ChatMessage
 
 /**
- * Estrutura v1.5.5 ("Central de Comando" + Nemotron Ultra + Agir por Gustavo + anexo de arquivo no chat + tema claro/escuro).
+ * Estrutura v1.7.1: header de uma linha com hamburger, drawer com histórico e atalhos, sem barra inferior duplicada.
  *
- * - Primeira tela é o Início: status (chaves, Modo Real, skills) e ações
- *   rápidas. Depois, 5 destinos na barra inferior, sempre com ícone e
- *   nome curto: Início, Chat, Apps, Criar, Web.
- * - Ajustes saíram da barra inferior: abre pela engrenagem no topo.
- * - Skills não é mais uma aba: a lista completa fica dentro de Ajustes.
+ * - O app abre no Chat. O drawer concentra histórico, busca e atalhos
+ *   para Início, Projetos, Apps, Navegador, Skills, Memória e Ajustes.
+ * - Sem barra inferior duplicando o drawer. Ajustes também abre pela
+ *   engrenagem no topo.
  * - Visual sóbrio: sem gradiente, sem brilho, sem emoji decorativo.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SynapseApp(viewModel: SynapseViewModel) {
     val state by viewModel.state.collectAsState()
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            "Synapse",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    var drawerQuery by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<ConversationSummary?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<ConversationSummary?>(null) }
+
+    fun closeDrawer() {
+        scope.launch { drawerState.close() }
+    }
+    fun goTo(tab: Tab) {
+        viewModel.setTab(tab)
+        closeDrawer()
+    }
+
+    BackHandler(enabled = drawerState.isOpen) { closeDrawer() }
+
+    val tabTitle = when (state.tab) {
+        Tab.HOME -> "Início"
+        Tab.CHAT -> "Synapse"
+        Tab.APPS -> "Apps"
+        Tab.CREATE -> "Projetos"
+        Tab.BROWSER -> "Navegador"
+        Tab.SKILLS -> "Skills"
+        Tab.MEMORY -> "Memória"
+        Tab.SETTINGS -> "Ajustes"
+    }
+    val history = if (drawerQuery.isBlank()) {
+        state.conversations
+    } else {
+        viewModel.searchConversations(drawerQuery)
+    }
+    val keysConfigured = listOf(
+        state.hasGeminiKey, state.hasOpenRouterKey, state.hasNvidiaKey
+    ).count { it }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = true,
+        drawerContent = {
+            ModalDrawerSheet(
+                modifier = Modifier.fillMaxWidth(0.88f).widthIn(max = 340.dp),
+                drawerContainerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    item {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.size(44.dp).clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Synapse",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    if (keysConfigured == 0) "Sem chave de IA configurada"
+                                    else "$keysConfigured chave(s) de IA neste celular",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                viewModel.newConversation()
+                                drawerQuery = ""
+                                closeDrawer()
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Nova conversa", fontWeight = FontWeight.SemiBold)
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = drawerQuery,
+                            onValueChange = { drawerQuery = it },
+                            placeholder = { Text("Buscar conversa") },
+                            leadingIcon = {
+                                Icon(Icons.Filled.Search, contentDescription = null)
+                            },
+                            trailingIcon = if (drawerQuery.isNotBlank()) {
+                                {
+                                    IconButton(
+                                        onClick = { drawerQuery = "" },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Limpar busca")
+                                    }
+                                }
+                            } else null,
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
                         )
+                        Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            "v1.7.0",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            "HISTÓRICO",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp)
                         )
+                        Spacer(modifier = Modifier.height(4.dp))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                actions = {
-                    if (state.tab != Tab.SETTINGS) {
-                        IconButton(onClick = { viewModel.setTab(Tab.SETTINGS) }) {
-                            Icon(
-                                Icons.Filled.Settings,
-                                contentDescription = "Ajustes",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+
+                    if (history.isEmpty()) {
+                        item {
+                            Text(
+                                if (drawerQuery.isBlank()) {
+                                    "Nenhuma conversa ainda. Comece uma nova conversa."
+                                } else {
+                                    "Nada encontrado para \"${drawerQuery.trim()}\"."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
                             )
                         }
                     }
+                    items(history, key = { it.id }) { summary ->
+                        ConversationHistoryItem(
+                            summary = summary,
+                            selected = summary.id == state.activeConversationId && state.tab == Tab.CHAT,
+                            enabled = !state.isSending,
+                            onOpen = {
+                                viewModel.openConversation(summary.id)
+                                closeDrawer()
+                            },
+                            onRename = {
+                                renameTarget = summary
+                                renameText = summary.title
+                            },
+                            onShare = { viewModel.shareConversation(summary.id) },
+                            onDelete = { deleteTarget = summary }
+                        )
+                    }
+
+                    item {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            "ATALHOS",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+                    item {
+                        DrawerShortcut(Icons.Filled.ChatBubble, "Chat", state.tab == Tab.CHAT) { goTo(Tab.CHAT) }
+                        DrawerShortcut(Icons.Filled.Home, "Início", state.tab == Tab.HOME) { goTo(Tab.HOME) }
+                        DrawerShortcut(Icons.Filled.Folder, "Projetos e criar app", state.tab == Tab.CREATE) { goTo(Tab.CREATE) }
+                        DrawerShortcut(Icons.Filled.Apps, "Apps", state.tab == Tab.APPS) { goTo(Tab.APPS) }
+                        DrawerShortcut(Icons.Filled.Public, "Navegador", state.tab == Tab.BROWSER) { goTo(Tab.BROWSER) }
+                        DrawerShortcut(Icons.Filled.Psychology, "Skills", state.tab == Tab.SKILLS) { goTo(Tab.SKILLS) }
+                        DrawerShortcut(Icons.Filled.Bookmark, "Memória", state.tab == Tab.MEMORY) { goTo(Tab.MEMORY) }
+                        DrawerShortcut(Icons.Filled.Settings, "Ajustes", state.tab == Tab.SETTINGS) { goTo(Tab.SETTINGS) }
+                    }
+
+                    item {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(
+                            "PROJETOS",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        DrawerShortcut(
+                            Icons.Filled.Code,
+                            "Synapse · meu-app-android",
+                            state.tab == Tab.CREATE
+                        ) { goTo(Tab.CREATE) }
+                        state.generatedProject?.let { project ->
+                            DrawerShortcut(
+                                Icons.Filled.Folder,
+                                project.appName,
+                                state.tab == Tab.CREATE
+                            ) { goTo(Tab.CREATE) }
+                        }
+                        Spacer(modifier = Modifier.height(20.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            "Synapse v1.7.1 · ${if (state.darkTheme) "Tema escuro" else "Tema claro"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
+            }
+        }
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(
+                            onClick = { scope.launch { drawerState.open() } },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Menu,
+                                contentDescription = "Abrir menu e histórico",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    },
+                    title = {
+                        if (state.tab == Tab.CHAT) {
+                            Box {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { modelMenuOpen = true }
+                                        .heightIn(min = 48.dp)
+                                        .padding(horizontal = 8.dp)
+                                ) {
+                                    Column {
+                                        Text(
+                                            "Synapse",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            selectedModelLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = "Escolher modelo",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = modelMenuOpen,
+                                    onDismissRequest = { modelMenuOpen = false }
+                                ) {
+                                    for ((modelId, label) in ModelCatalog.pickerChips) {
+                                        DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = {
+                                                viewModel.selectModel(modelId)
+                                                modelMenuOpen = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                tabTitle,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    actions = {
+                        IconButton(
+                            onClick = { viewModel.newConversation() },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Edit,
+                                contentDescription = "Nova conversa",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (state.tab != Tab.SETTINGS) {
+                            IconButton(
+                                onClick = { viewModel.setTab(Tab.SETTINGS) },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Settings,
+                                    contentDescription = "Ajustes",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                )
+            }
+        ) { padding ->
+            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                AnimatedContent(
+                    targetState = state.tab,
+                    transitionSpec = {
+                        val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                        (fadeIn(animationSpec = tween(220)) +
+                            slideInHorizontally(animationSpec = tween(220)) { it / 12 * direction }) togetherWith
+                            fadeOut(animationSpec = tween(150))
+                    },
+                    label = "tab",
+                    modifier = Modifier.fillMaxSize()
+                ) { tab ->
+                    when (tab) {
+                        Tab.HOME -> HomeScreen(viewModel)
+                        Tab.CHAT -> ChatScreen(viewModel)
+                        Tab.APPS -> AppsScreen(viewModel)
+                        Tab.CREATE -> CreateScreen(viewModel)
+                        Tab.BROWSER -> LiveBrowserScreen(viewModel)
+                        Tab.SKILLS -> SkillsScreen(viewModel)
+                        Tab.MEMORY -> MemoryScreen(viewModel)
+                        Tab.SETTINGS -> SettingsScreen(viewModel)
+                    }
+                }
+            }
+            state.pendingCallConfirm?.let { number ->
+                AlertDialog(
+                    onDismissRequest = { viewModel.cancelCall() },
+                    title = { Text("Confirmar ligação") },
+                    text = { Text("Ligar para $number?") },
+                    confirmButton = {
+                        TextButton(onClick = { viewModel.confirmCall() }) { Text("Ligar") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { viewModel.cancelCall() }) { Text("Cancelar") }
+                    }
+                )
+            }
+        }
+    }
+
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Renomear conversa") },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    label = { Text("Título") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.renameConversation(target.id, renameText)
+                        renameTarget = null
+                    },
+                    enabled = renameText.isNotBlank()
+                ) { Text("Salvar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) { Text("Cancelar") }
+            }
+        )
+    }
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Apagar conversa?") },
+            text = { Text("\"${target.title}\" será apagada do histórico deste celular.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteConversation(target.id)
+                        deleteTarget = null
+                    }
+                ) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancelar") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DrawerShortcut(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    NavigationDrawerItem(
+        icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
+        label = {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         },
-        bottomBar = {
-            // Cores da referência, mas no NavigationBarItem do M3 — a
-            // estrutura da referência (NavItem sem .clickable) não navega.
-            val navItemColors = NavigationBarItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.primary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                indicatorColor = MaterialTheme.colorScheme.primaryContainer
+        selected = selected,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        colors = NavigationDrawerItemDefaults.colors(
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedIconColor = MaterialTheme.colorScheme.primary,
+            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            unselectedContainerColor = Color.Transparent,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurface
+        )
+    )
+}
+
+@Composable
+private fun ConversationHistoryItem(
+    summary: ConversationSummary,
+    selected: Boolean,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuOpen by remember(summary.id) { mutableStateOf(false) }
+    val dateLabel = remember(summary.updatedAt) {
+        SimpleDateFormat("dd/MM HH:mm", Locale("pt", "BR")).format(Date(summary.updatedAt))
+    }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+                .clickable(enabled = enabled) { onOpen() }
+                .heightIn(min = 60.dp)
+                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    summary.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "$dateLabel · ${summary.preview}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = "Ações da conversa ${summary.title}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Renomear") },
+                        onClick = { menuOpen = false; onRename() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Compartilhar") },
+                        onClick = { menuOpen = false; onShare() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Apagar", color = MaterialTheme.colorScheme.error) },
+                        onClick = { menuOpen = false; onDelete() }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkillsScreen(viewModel: SynapseViewModel) {
+    val state by viewModel.state.collectAsState()
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(
+                "Skills profissionais",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
             )
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "O Synapse escolhe sozinho as skills certas para cada pedido. " +
+                    "Ativação automática ${if (state.autoSkills) "ligada" else "desligada"} em Ajustes.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        items(state.skills, key = { it.slug }) { skill ->
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                NavigationBarItem(
-                    selected = state.tab == Tab.HOME,
-                    onClick = { viewModel.setTab(Tab.HOME) },
-                    icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                    label = { Text("Início", fontWeight = if (state.tab == Tab.HOME) FontWeight.Bold else FontWeight.Normal) },
-                    colors = navItemColors
-                )
-                NavigationBarItem(
-                    selected = state.tab == Tab.CHAT,
-                    onClick = { viewModel.setTab(Tab.CHAT) },
-                    icon = { Icon(Icons.Filled.ChatBubble, contentDescription = null) },
-                    label = { Text("Chat", fontWeight = if (state.tab == Tab.CHAT) FontWeight.Bold else FontWeight.Normal) },
-                    colors = navItemColors
-                )
-                NavigationBarItem(
-                    selected = state.tab == Tab.APPS,
-                    onClick = { viewModel.setTab(Tab.APPS) },
-                    icon = { Icon(Icons.Filled.Apps, contentDescription = null) },
-                    label = { Text("Apps", fontWeight = if (state.tab == Tab.APPS) FontWeight.Bold else FontWeight.Normal) },
-                    colors = navItemColors
-                )
-                NavigationBarItem(
-                    selected = state.tab == Tab.CREATE,
-                    onClick = { viewModel.setTab(Tab.CREATE) },
-                    icon = { Icon(Icons.Filled.Build, contentDescription = null) },
-                    label = { Text("Criar", fontWeight = if (state.tab == Tab.CREATE) FontWeight.Bold else FontWeight.Normal) },
-                    colors = navItemColors
-                )
-                NavigationBarItem(
-                    selected = state.tab == Tab.BROWSER,
-                    onClick = { viewModel.setTab(Tab.BROWSER) },
-                    icon = { Icon(Icons.Filled.Public, contentDescription = null) },
-                    label = { Text("Web", fontWeight = if (state.tab == Tab.BROWSER) FontWeight.Bold else FontWeight.Normal) },
-                    colors = navItemColors
-                )
-            }
-        }
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            // Transição entre abas: fade + slide curto conforme a direção
-            // (origem < destino entra pela direita; contrário, pela esquerda).
-            AnimatedContent(
-                targetState = state.tab,
-                transitionSpec = {
-                    val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                    (fadeIn(animationSpec = tween(220)) +
-                        slideInHorizontally(animationSpec = tween(220)) { it / 12 * direction }) togetherWith
-                        fadeOut(animationSpec = tween(150))
-                },
-                label = "tab",
-                modifier = Modifier.fillMaxSize()
-            ) { tab ->
-                when (tab) {
-                    Tab.HOME -> HomeScreen(viewModel)
-                    Tab.CHAT -> ChatScreen(viewModel)
-                    Tab.APPS -> AppsScreen(viewModel)
-                    Tab.CREATE -> CreateScreen(viewModel)
-                    Tab.BROWSER -> LiveBrowserScreen(viewModel)
-                    Tab.SETTINGS -> SettingsScreen(viewModel)
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        skill.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        skill.category,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        skill.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
-        // Sensitive action: the call is only placed after the user confirms here.
-        state.pendingCallConfirm?.let { number ->
-            AlertDialog(
-                onDismissRequest = { viewModel.cancelCall() },
-                title = { Text("Confirmar ligação") },
-                text = { Text("Ligar para $number?") },
-                confirmButton = {
-                    TextButton(onClick = { viewModel.confirmCall() }) { Text("Ligar") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { viewModel.cancelCall() }) { Text("Cancelar") }
-                }
+    }
+}
+
+@Composable
+private fun MemoryScreen(viewModel: SynapseViewModel) {
+    val state by viewModel.state.collectAsState()
+    var confirmClear by remember { mutableStateOf(false) }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(
+                "Memória",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "Fatos guardados só neste celular. Diga \"lembre-se que...\" no chat para guardar um fato novo.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        if (state.facts.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "Nenhum fato guardado ainda.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+        items(state.facts, key = { it }) { fact ->
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                ) {
+                    Text(
+                        fact,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { viewModel.removeFact(fact) },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = "Excluir fato",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+        if (state.facts.isNotEmpty()) {
+            item {
+                OutlinedButton(
+                    onClick = { confirmClear = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text("Apagar toda a memória", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Apagar toda a memória?") },
+            text = { Text("Conversas e fatos guardados neste celular serão apagados. Chaves e ajustes ficam.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        viewModel.clearMemory()
+                    }
+                ) { Text("Apagar", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text("Cancelar") }
+            }
+        )
     }
 }
 
@@ -727,7 +1292,6 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     var input by remember { mutableStateOf("") }
-    var modelMenuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     val callPermissionLauncher = rememberLauncherForActivityResult(
@@ -762,48 +1326,11 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
         }
     }
 
-    val selectedModelLabel = ModelCatalog.pickerChips
-        .firstOrNull { it.first == state.selectedModelId }?.second
-        ?: ModelCatalog.byId(state.selectedModelId)?.displayName
-        ?: "Automático"
     val lastAiIndex = state.messages.indexOfLast {
         it.role == "synapse" && !it.isError && it.text.isNotBlank()
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Topo discreto (v1.7.0): modelo + nova conversa, sem fileira de chips.
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box {
-                TextButton(onClick = { modelMenuOpen = true }) {
-                    Text(selectedModelLabel, style = MaterialTheme.typography.labelLarge)
-                    Icon(
-                        Icons.Filled.KeyboardArrowDown,
-                        contentDescription = "Escolher modelo",
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false }) {
-                    for ((modelId, label) in ModelCatalog.pickerChips) {
-                        DropdownMenuItem(
-                            text = { Text(label) },
-                            onClick = {
-                                viewModel.selectModel(modelId)
-                                modelMenuOpen = false
-                            }
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            TextButton(onClick = { viewModel.newConversation() }) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Nova conversa")
-            }
-        }
         if (!state.hasGeminiKey && !state.hasOpenRouterKey && !state.hasNvidiaKey && !state.keyBannerDismissed) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
@@ -817,7 +1344,7 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { viewModel.dismissKeyBanner() }) { Text("OK") }
+                TextButton(onClick = { viewModel.dismissKeyBanner() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("OK") }
             }
             Spacer(modifier = Modifier.height(8.dp))
         }
@@ -872,7 +1399,7 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { viewModel.removeAttachment() }) { Text("Remover") }
+                TextButton(onClick = { viewModel.removeAttachment() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Remover") }
             }
         }
         val attachNotice = state.attachmentNotice
@@ -1061,7 +1588,7 @@ private fun EmptyChatState(
         for (suggestion in suggestions) {
             OutlinedButton(
                 onClick = { onSuggestion(suggestion) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 52.dp),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Text(suggestion, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
@@ -1196,25 +1723,41 @@ private fun MessageBubble(
     var menuOpen by remember { mutableStateOf(false) }
 
     if (isUser) {
+        var expanded by remember(message.time, message.text.length) { mutableStateOf(false) }
+        val isLong = message.text.length > 1200
+        val visibleText = if (isLong && !expanded) {
+            message.text.take(900).trimEnd() + "…"
+        } else {
+            message.text
+        }
         Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             Box {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth(0.85f).combinedClickable(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth(0.80f).combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {},
                         onLongClick = { menuOpen = true }
                     )
                 ) {
-                    SelectionContainer {
-                        Text(
-                            message.text,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        SelectionContainer {
+                            Text(
+                                visibleText,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (isLong) {
+                            TextButton(
+                                onClick = { expanded = !expanded },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(if (expanded) "Mostrar menos" else "Mostrar tudo")
+                            }
+                        }
                     }
                 }
                 MessageMenu(
@@ -1317,7 +1860,7 @@ private fun MessageBubble(
                     )
                 }
                 Box {
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
                         Icon(
                             Icons.Filled.MoreVert,
                             contentDescription = "Mais ações da mensagem",
@@ -1345,7 +1888,7 @@ private fun MessageActionButton(
     label: String,
     onClick: () -> Unit
 ) {
-    TextButton(onClick = onClick) {
+    TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) {
         Icon(
             icon,
             contentDescription = null,
@@ -1767,7 +2310,7 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
     // O salvamento das chaves é explícito (saveSettings só roda aqui),
     // por isso o botão fica fixo no rodapé. Os Switches de Preferências
     // salvam na hora, como antes.
-    // Sem TopAppBar própria: o SynapseApp já tem a sua ("Synapse v1.7.0").
+    // Sem TopAppBar própria: o SynapseApp já tem a sua com hamburger e drawer.
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {

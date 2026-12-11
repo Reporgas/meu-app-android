@@ -37,6 +37,7 @@ import com.meuapp.createapp.ProjectGenerator
 import com.meuapp.createapp.SelfCheck
 import java.io.File
 import com.meuapp.data.ChatMessage
+import com.meuapp.data.ConversationSummary
 import com.meuapp.data.MemoryStore
 import com.meuapp.data.SettingsStore
 import com.meuapp.skills.Skill
@@ -55,7 +56,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Tab { HOME, CHAT, APPS, CREATE, BROWSER, SETTINGS }
+enum class Tab { HOME, CHAT, APPS, CREATE, BROWSER, SKILLS, MEMORY, SETTINGS }
 
 /** Uma linha do Console de Execução (v1.6.0): hora HH:mm, texto e
  * resultado. ok == null significa "em andamento" (renderiza "→");
@@ -65,9 +66,13 @@ data class ToolLogEntry(val time: String, val text: String, val ok: Boolean? = n
 
 data class SynapseUiState(
     val messages: List<ChatMessage> = emptyList(),
+    /** Histórico do drawer (v1.7.1), mais recentes primeiro. */
+    val conversations: List<ConversationSummary> = emptyList(),
+    val activeConversationId: String = "",
+    val activeConversationTitle: String = "Nova conversa",
     val facts: List<String> = emptyList(),
     val isSending: Boolean = false,
-    val tab: Tab = Tab.HOME,
+    val tab: Tab = Tab.CHAT,
     val hasGeminiKey: Boolean = false,
     val hasOpenRouterKey: Boolean = false,
     val hasNvidiaKey: Boolean = false,
@@ -266,19 +271,78 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             .onFailure { e -> Log.e("Synapse", "Falha ao compartilhar texto", e) }
     }
 
-    /** Nova conversa (v1.7.0): limpa só as mensagens; fatos, chaves e ajustes ficam. */
+    /** Atualiza mensagens + histórico do drawer a partir do MemoryStore. */
+    private fun refreshConversationState() {
+        val active = memory.activeConversation
+        _state.update {
+            it.copy(
+                messages = memory.messages.toList(),
+                conversations = memory.conversationSummaries(),
+                activeConversationId = active.id,
+                activeConversationTitle = active.title
+            )
+        }
+    }
+
+    /**
+     * Nova conversa (v1.7.1): a anterior fica no histórico do drawer.
+     * Fatos, chaves e ajustes ficam. Se havia geração em curso, o
+     * parcial é guardado na conversa antiga antes de trocar.
+     */
     fun newConversation() {
+        val partial = if (_state.value.isSending) streamingText.trim() else ""
         if (_state.value.isSending) {
             sendJob?.cancel(); sendJob = null
             streamingText = ""; streamingStamp = 0L
+            _state.update { it.copy(isSending = false, generationStatus = "") }
         }
         viewModelScope.launch(Dispatchers.IO) {
-            memory.clearMessages()
+            if (partial.isNotBlank()) {
+                memory.addMessage(ChatMessage("synapse", partial + "\n\n_[Geração interrompida]_"))
+            }
+            memory.startNewConversation()
+            refreshConversationState()
             _state.update {
-                it.copy(messages = emptyList(), toolLog = emptyList(), generationStatus = "", tab = Tab.CHAT)
+                it.copy(toolLog = emptyList(), generationStatus = "", isSending = false, tab = Tab.CHAT)
             }
         }
     }
+
+    /** Abre uma conversa do histórico. Bloqueado durante geração para a resposta não cair na conversa errada. */
+    fun openConversation(id: String) {
+        if (_state.value.isSending) return
+        viewModelScope.launch(Dispatchers.IO) {
+            if (memory.openConversation(id)) {
+                refreshConversationState()
+                _state.update { it.copy(toolLog = emptyList(), generationStatus = "", tab = Tab.CHAT) }
+            }
+        }
+    }
+
+    fun deleteConversation(id: String) {
+        if (_state.value.isSending && id == _state.value.activeConversationId) return
+        viewModelScope.launch(Dispatchers.IO) {
+            if (memory.deleteConversation(id)) refreshConversationState()
+        }
+    }
+
+    fun renameConversation(id: String, title: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (memory.renameConversation(id, title)) refreshConversationState()
+        }
+    }
+
+    /** Compartilha a conversa inteira como texto nativo. */
+    fun shareConversation(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val text = memory.conversationText(id) ?: return@launch
+            withContext(Dispatchers.Main) { shareText(text) }
+        }
+    }
+
+    /** Busca no histórico por título e texto das mensagens. */
+    fun searchConversations(query: String): List<ConversationSummary> =
+        memory.searchConversations(query)
 
     /**
      * Parar (v1.7.0): cancela o job da geração e libera a UI na hora.
@@ -297,7 +361,8 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             if (partial.isNotBlank()) {
                 memory.addMessage(ChatMessage("synapse", partial + "\n\n_[Geração interrompida]_"))
             }
-            _state.update { it.copy(messages = memory.messages.toList(), isSending = false, generationStatus = "") }
+            refreshConversationState()
+            _state.update { it.copy(isSending = false, generationStatus = "") }
         }
     }
 
@@ -313,7 +378,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             val userText = memory.truncateAfterLastUser() ?: return@launch
             val clean = userText.substringBefore("\n[Arquivo anexado:").trim()
-            _state.update { it.copy(messages = memory.messages.toList()) }
+            refreshConversationState()
             withContext(Dispatchers.Main) { startSend(clean, addUserMessage = false) }
         }
     }
@@ -395,7 +460,10 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             memory.load()
             _state.update {
                 it.copy(
-                    messages = memory.messages,
+                    messages = memory.messages.toList(),
+                    conversations = memory.conversationSummaries(),
+                    activeConversationId = memory.activeConversation.id,
+                    activeConversationTitle = memory.activeConversation.title,
                     facts = memory.facts,
                     hasGeminiKey = settings.hasGeminiKey,
                     hasOpenRouterKey = settings.hasOpenRouterKey,
@@ -567,8 +635,16 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
 
-            // Local commands run first — they work with or without an AI key.
-            val parts = CommandParser.splitChained(text)
+            // Comandos locais só para pedido curto e imperativo, sem
+            // anexo e sem regenerar: prompt, texto longo, markdown,
+            // pergunta ou arquivo vão para a IA. O CommandParser também
+            // rejeita texto longo, defesa em profundidade contra o bug
+            // de "ligar para 20261211" ao colar o prompt mestre.
+            val parts = if (attachment != null || !addUserMessage) {
+                emptyList()
+            } else {
+                CommandParser.splitChained(text)
+            }
             val replies = mutableListOf<String>()
             var needsAi = true
             for (part in parts) {
@@ -601,12 +677,6 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             }
 
             if (replies.isNotEmpty()) {
-                if (attachment != null) {
-                    replies.add(
-                        "O arquivo ${attachment.name} foi anexado, mas esse pedido foi executado no celular sem a IA. " +
-                            "Mande o arquivo junto com uma pergunta para a IA usar o conteúdo dele."
-                    )
-                }
                 addSynapseMessage(replies.joinToString("\n"))
                 _state.update { it.copy(isSending = false, generationStatus = "") }
                 return@launch
@@ -1268,6 +1338,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
     fun clearMemory() {
         viewModelScope.launch(Dispatchers.IO) {
             memory.clearAll()
+            refreshConversationState()
             _state.update {
                 it.copy(
                     messages = listOf(ChatMessage("synapse", "Memória apagada. Pode começar de novo.")),
@@ -1382,7 +1453,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             }
             memory.addMessage(message)
         }
-        _state.update { it.copy(messages = memory.messages.toList()) }
+        refreshConversationState()
     }
 
     private suspend fun addSynapseMessage(text: String) {

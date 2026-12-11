@@ -42,4 +42,171 @@ class CommandParserTest {
     fun unknownStaysUnknown() {
         assertTrue(CommandParser.parse("qual é a capital da França?") is ParsedAction.Unknown)
     }
+
+    // ------------------------------------------------------------------
+    // Regression: a pasted master prompt must go to the AI, never to a
+    // local action. This is the v1.7.0 bug where the date 2026-12-11 in
+    // a long prompt became "Você quer mesmo ligar para 20261211?".
+    // ------------------------------------------------------------------
+
+    @Test
+    fun masterPromptWithLigarAndDateIsNotACall() {
+        val prompt = """
+            # Prompt mestre do Synapse
+            Você é um agente profissional. Data de referência: 2026-12-11.
+            Antes de ligar qualquer recurso novo, revise o projeto inteiro,
+            abra o aplicativo apenas quando o usuário pedir, crie um alarme
+            somente com horário explícito e envie um lembrete somente com
+            prazo claro. Nunca invente um número de telefone a partir de uma
+            data, de uma versão ou de um código colado no meio do texto.
+            Depois de revisar, explique o plano em detalhes e aguarde a
+            aprovação antes de alterar qualquer arquivo do projeto.
+        """.trimIndent()
+        assertTrue(CommandParser.parse(prompt) is ParsedAction.Unknown)
+        // The chained splitter must not slice the prompt into commands.
+        assertEquals(listOf(prompt), CommandParser.splitChained(prompt))
+    }
+
+    @Test
+    fun longTextWithOpenAlarmAndReminderWordsIsNotAnAction() {
+        val text = "Explique em detalhes como um sistema poderia abrir o WhatsApp, " +
+            "criar um alarme às 7:30 e enviar um lembrete para beber água em 10 minutos, " +
+            "considerando permissões, bateria, notificações e o que acontece quando o " +
+            "celular está bloqueado ou sem internet durante a madrugada inteira."
+        assertTrue(CommandParser.parse(text) is ParsedAction.Unknown)
+        assertEquals(listOf(text), CommandParser.splitChained(text))
+    }
+
+    @Test
+    fun longSaveFactWithSeveralSentencesIsNotHijacked() {
+        val text = "Lembre-se que o projeto tem várias regras importantes. " +
+            "Primeiro, nunca ligue para um número retirado de uma data como 2026-12-11. " +
+            "Segundo, abra o aplicativo somente quando houver um comando curto e claro. " +
+            "Terceiro, qualquer prompt longo deve ser enviado para a inteligência artificial."
+        assertTrue(CommandParser.parse(text) is ParsedAction.Unknown)
+    }
+
+    @Test
+    fun questionWithLigarAndNumberIsNotACall() {
+        assertTrue(
+            CommandParser.parse("Você pode ligar para 11999998888?") is ParsedAction.Unknown
+        )
+        assertTrue(
+            CommandParser.parse("Para qual número devo ligar em 2026-12-11?")
+                is ParsedAction.Unknown
+        )
+    }
+
+    @Test
+    fun questionsWithAlarmReminderAndOpenAppAreUnknown() {
+        assertTrue(CommandParser.parse("Você consegue criar um alarme às 7:30?")
+            is ParsedAction.Unknown)
+        assertTrue(CommandParser.parse("Pode me lembrar de beber água em 10 minutos?")
+            is ParsedAction.Unknown)
+        assertTrue(CommandParser.parse("Você pode abrir o WhatsApp?")
+            is ParsedAction.Unknown)
+    }
+
+    @Test
+    fun dateIsNeverAPhoneNumber() {
+        assertTrue(CommandParser.parse("liga para 2026-12-11") is ParsedAction.Unknown)
+        assertTrue(CommandParser.parse("liga para 20261211") is ParsedAction.Unknown)
+        assertTrue(CommandParser.parse("ligue para 11/12/2026") is ParsedAction.Unknown)
+    }
+
+    @Test
+    fun chainedLongPromptIsNotSplit() {
+        val text = "Revise o projeto inteiro com calma e depois liga para 11999998888 " +
+            "somente se todas as regras do prompt mestre tiverem sido conferidas, " +
+            "incluindo a data 2026-12-11, o alarme às 7:30 e o lembrete de beber água."
+        assertEquals(listOf(text), CommandParser.splitChained(text))
+        assertTrue(CommandParser.parse(text) is ParsedAction.Unknown)
+    }
+
+    // ------------------------------------------------------------------
+    // Short, clear commands keep working.
+    // ------------------------------------------------------------------
+
+    @Test
+    fun callWithPlainNumberStillWorks() {
+        val action = CommandParser.parse("liga para 11999998888")
+        assertTrue(action is ParsedAction.Call)
+        assertEquals("11999998888", (action as ParsedAction.Call).digits)
+    }
+
+    @Test
+    fun callWithFormattedDddParsesDigits() {
+        val action = CommandParser.parse("liga para (11) 99999-8888")
+        assertTrue(action is ParsedAction.Call)
+        assertEquals("11999998888", (action as ParsedAction.Call).digits)
+        assertEquals("(11) 99999-8888", action.displayNumber)
+    }
+
+    @Test
+    fun callWithCountryCodeAndPorFavorParses() {
+        val action = CommandParser.parse("por favor, ligue para +55 (11) 99999-8888")
+        assertTrue(action is ParsedAction.Call)
+        assertEquals("+5511999998888", (action as ParsedAction.Call).digits)
+    }
+
+    @Test
+    fun callWithContactAndNumberParses() {
+        val action = CommandParser.parse("chame a Maria no 11 99999-8888")
+        assertTrue(action is ParsedAction.Call)
+        assertEquals("11999998888", (action as ParsedAction.Call).digits)
+
+        val bare = CommandParser.parse("liga para Maria 11999998888")
+        assertTrue(bare is ParsedAction.Call)
+        assertEquals("11999998888", (bare as ParsedAction.Call).digits)
+    }
+
+    @Test
+    fun alarmVariantsParse() {
+        val created = CommandParser.parse("cria um alarme às 7:30")
+        assertTrue(created is ParsedAction.SetAlarm)
+        assertEquals(7, (created as ParsedAction.SetAlarm).hour)
+        assertEquals(30, created.minute)
+
+        val labelled = CommandParser.parse("alarme às 6:45 para academia")
+        assertTrue(labelled is ParsedAction.SetAlarm)
+        assertEquals("academia", (labelled as ParsedAction.SetAlarm).label)
+    }
+
+    @Test
+    fun reminderVariantsParse() {
+        val minutes = CommandParser.parse("me lembre de beber água em 10 minutos")
+        assertTrue(minutes is ParsedAction.Reminder)
+        assertEquals("beber água", (minutes as ParsedAction.Reminder).text)
+        assertEquals(10, minutes.delayMinutes)
+
+        val at = CommandParser.parse("lembre-me de sair às 18:30")
+        assertTrue(at is ParsedAction.ReminderAt)
+        assertEquals(18, (at as ParsedAction.ReminderAt).hour)
+        assertEquals(30, at.minute)
+    }
+
+    @Test
+    fun openAppVariantsParse() {
+        val porFavor = CommandParser.parse("por favor, abre o WhatsApp")
+        assertTrue(porFavor is ParsedAction.OpenApp)
+        assertEquals("WhatsApp", (porFavor as ParsedAction.OpenApp).appName)
+
+        val multiWord = CommandParser.parse("abrir o Banco do Brasil")
+        assertTrue(multiWord is ParsedAction.OpenApp)
+        assertEquals("Banco do Brasil", (multiWord as ParsedAction.OpenApp).appName)
+    }
+
+    @Test
+    fun shortSaveFactAndListFactsStillWork() {
+        val save = CommandParser.parse("lembre-se que meu nome é Gustavo")
+        assertTrue(save is ParsedAction.SaveFact)
+        assertEquals("meu nome é Gustavo", (save as ParsedAction.SaveFact).fact)
+
+        assertTrue(CommandParser.parse("o que você lembra?") is ParsedAction.ListFacts)
+        assertTrue(
+            CommandParser.parse(
+                "O que você lembra sobre todas as regras do prompt mestre colado ontem?"
+            ) is ParsedAction.Unknown
+        )
+    }
 }

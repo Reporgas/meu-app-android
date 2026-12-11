@@ -1,6 +1,26 @@
-# Synapse v1.7.0 — Chat com cara de IA
+# Synapse v1.7.1 — Drawer, histórico e comando seguro
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+
+## O que mudou na v1.7.1
+
+- **Header profissional de uma linha**: menu de 3 riscos à esquerda, Synapse com modelo discreto tocável no chat, nova conversa por ícone e Ajustes à direita. Saiu a versão do topo e a segunda linha âmbar "Automático / + Nova conversa".
+- **Drawer lateral real** por toque e gesto: nova conversa, busca, histórico persistente com título, data e prévia, renomear, compartilhar e apagar conversa, atalhos para Chat, Início, Projetos e criar app, Apps, Navegador, Skills, Memória e Ajustes, seção Projetos e rodapé com versão e tema.
+- **Histórico de conversas**: nova conversa não apaga a anterior. A conversa única da v1.7.0 é migrada para o histórico sem perder mensagens, fatos, chaves ou ajustes. Busca encontra por título e texto, com ou sem acento.
+- **Sem barra inferior duplicada**: a navegação principal é o drawer. Todas as telas continuam acessíveis, incluindo telas próprias de Skills e Memória.
+- **Bolha do usuário menor e neutra**: no máximo 80% da largura, sem marrom pesado. Texto longo colado recolhe com "Mostrar tudo / Mostrar menos" para não dominar a tela.
+- **CommandParser seguro**: ação local só para comando curto e imperativo claro. Prompt longo, markdown, código, pergunta, várias frases ou anexo vão para a IA. Colar texto com "ligar" e a data 2026-12-11 não vira mais ligação para 20261211. Comandos curtos continuam: "liga para 11999998888" pede confirmação, alarme, lembrete e abrir app funcionam.
+- **Preservado**: markdown, copiar, compartilhar texto, regenerar, parar, anexo, ferramentas, chaves, memória e permissões. **Sem permissão nova e sem segredo no código.**
+- **Versão**: Synapse 1.7.1 (versionCode 21).
+
+### Como testar no Poco X7 Pro
+
+1. Instale por cima da v1.7.0 e confirme que chaves, memória e conversa anterior continuam.
+2. Toque nos 3 riscos: drawer abre com histórico e atalhos. Feche tocando fora e abrindo de novo por gesto da borda.
+3. Nova conversa, mande uma mensagem, volte ao drawer e abra a conversa anterior. Busque por uma palavra dela, renomeie, compartilhe e apague uma conversa de teste.
+4. Cole um prompt longo contendo "ligar" e "2026-12-11": deve ir para a IA, sem pedir confirmação de ligação.
+5. Mande "liga para 11999998888": deve pedir confirmação de ligação. Cancele.
+6. Confira markdown, Copiar, Compartilhar, Regenerar e Parar como na v1.7.0.
 
 ## O que mudou na v1.7.0 — Fase A + essencial da Fase B (antes do agente de código GitHub)
 
