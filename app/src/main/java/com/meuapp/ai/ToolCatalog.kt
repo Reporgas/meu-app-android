@@ -58,8 +58,11 @@ object ToolCatalog {
         ),
         ToolDef(
             "create_app_draft",
-            "Gerar o rascunho de um app Android (arquivos do projeto, no celular).",
-            listOf("name", "packageName", "description")
+            "Gerar o rascunho de um app Android (arquivos do projeto, no celular). " +
+                "O pacote é opcional: se faltar, o Synapse gera um a partir do nome. " +
+                "Nunca pergunte pacote ao Gustavo.",
+            listOf("name", "description"),
+            listOf("packageName")
         ),
         ToolDef(
             "web_search",
@@ -78,7 +81,7 @@ object ToolCatalog {
         ),
         ToolDef(
             "browse_open",
-            "Abrir um link no navegador vivo do Synapse (aba Web).",
+            "Abrir um link no navegador vivo do Synapse.",
             listOf("url")
         ),
         ToolDef(
@@ -124,12 +127,13 @@ object ToolCatalog {
             append(tool.optionalArgs.joinToString(", "))
             append(".\n")
         }
+        append("Pedido curto de continuação (\\\"abra ele\\\", \\\"faz isso\\\", \\\"manda o link\\\", \\\"e o preço dele\\\", \\\"corrige esse código\\\") refere-se ao histórico recente da conversa: resolva a referência pelo contexto, use a ferramenta certa ou faça uma pergunta curta — nunca trate palavra genérica como nome de app ou de site; ")
         append("Regras: só use ferramentas para cumprir o pedido do usuário; ")
         append("nunca invente nomes de apps, horários ou dados; ")
         append("hour vai de 0 a 23, minute de 0 a 59, minutesFromNow é maior que 0; ")
         append("web_search, fetch_page e open_in_browser usam só URLs que o usuário pediu ou que a busca devolveu — nunca invente uma URL; ")
         append("browse_tap e browse_type só funcionam numa página já aberta com browse_open, e o índice vem da lista de elementos clicáveis; ")
-        append("login, CAPTCHA e sites com proteção anti-robô travam o navegador vivo — nesse caso avise o usuário e peça para ele assumir o controle na aba Web, em vez de fingir que conseguiu; ")
+        append("login, CAPTCHA e sites com proteção anti-robô travam o navegador vivo — nesse caso avise o usuário e peça para ele assumir o controle no Navegador, pelo menu de 3 riscos, em vez de fingir que conseguiu; ")
         append("se não precisar de nenhuma ferramenta, responda normalmente, sem bloco tool.")
     }
 }

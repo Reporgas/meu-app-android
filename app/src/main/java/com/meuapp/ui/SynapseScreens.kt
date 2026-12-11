@@ -410,7 +410,7 @@ fun SynapseApp(viewModel: SynapseViewModel) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            "Synapse v1.7.1 · ${if (state.darkTheme) "Tema escuro" else "Tema claro"}",
+                            "Synapse v1.7.2 · ${if (state.darkTheme) "Tema escuro" else "Tema claro"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -1331,9 +1331,16 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
         }
     }
 
+    // Regenerar fica na última resposta gerada pela IA no turno atual
+    // (modelo preenchido, ou cartão de erro da IA). Linha de status ou
+    // resposta local depois dela não rouba o botão, e resposta local
+    // ("qual site?", confirmação de ligação) não ganha Regenerar,
+    // porque não foi gerada por modelo nenhum.
+    val lastUserIndex = state.messages.indexOfLast { it.role == "user" }
     val lastAiIndex = state.messages.indexOfLast {
-        it.role == "synapse" && !it.isError && it.text.isNotBlank()
-    }
+        it.role == "synapse" && it.text.isNotBlank() &&
+            (it.model.isNotBlank() || it.isError)
+    }.takeIf { it > lastUserIndex } ?: -1
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (!state.hasGeminiKey && !state.hasOpenRouterKey && !state.hasNvidiaKey && !state.keyBannerDismissed) {
@@ -1377,8 +1384,7 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                         message = message,
                         isStreaming = state.isSending && index == state.messages.lastIndex &&
                             message.role == "synapse",
-                        canRegenerate = !state.isSending && index == lastAiIndex &&
-                            message.model.isNotBlank(),
+                        canRegenerate = !state.isSending && index == lastAiIndex,
                         onShareText = { viewModel.shareText(message.text) },
                         onShareTxt = { viewModel.shareAsTxt(message.text) },
                         onRegenerate = { viewModel.regenerateLast() }

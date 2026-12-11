@@ -52,9 +52,9 @@ class ToolExecutor(
     private val projectGenerator: ProjectGenerator,
     private val onFactsChanged: () -> Unit = {},
     private val onProjectGenerated: (GeneratedProject) -> Unit = {},
-    /** Navegador vivo (aba Web). Null = ferramentas browse_* avisam que não há navegador. */
+    /** Navegador vivo (Navegador). Null = ferramentas browse_* avisam que não há navegador. */
     private val liveBrowser: LiveBrowserController? = null,
-    /** Chamado quando uma ferramenta abre o navegador vivo, para a tela trocar para a aba dele. */
+    /** Chamado quando uma ferramenta abre o navegador vivo, para a tela trocar para o Navegador. */
     private val onBrowserOpened: () -> Unit = {},
     /** True enquanto o usuário assumiu o controle do WebView — a IA não dirige a página nesse caso. */
     private val isBrowserUserControlled: () -> Boolean = { false },
@@ -66,7 +66,7 @@ class ToolExecutor(
         return when (call.name) {
         "open_app" -> {
             val name = call.stringArg("appName")
-                ?: return fail("Ferramenta \"open_app\" sem o nome do app.")
+                ?: return fail("Faltou o nome do app para abrir.")
             val result = appLauncher.openByName(name)
             val ok = result.startsWith("Abrindo")
             ToolResult(ok, result, mark(ok, result))
@@ -87,8 +87,8 @@ class ToolExecutor(
             ToolResult(true, text, "✓ Listei ${filtered.size} app(s).")
         }
         "set_alarm" -> {
-            val hour = call.intArg("hour") ?: return fail("Ferramenta \"set_alarm\" sem hora.")
-            val minute = call.intArg("minute") ?: return fail("Ferramenta \"set_alarm\" sem minuto.")
+            val hour = call.intArg("hour") ?: return fail("Faltou a hora do alarme.")
+            val minute = call.intArg("minute") ?: return fail("Faltaram os minutos do alarme.")
             val label = call.stringArg("label").orEmpty()
             val result = phoneActions.setAlarm(hour, minute, label)
             val ok = !result.startsWith("Não consegui")
@@ -96,16 +96,16 @@ class ToolExecutor(
         }
         "set_reminder" -> {
             val text = call.stringArg("text")
-                ?: return fail("Ferramenta \"set_reminder\" sem o texto do lembrete.")
+                ?: return fail("Faltou o texto do lembrete.")
             val minutes = call.intArg("minutesFromNow")
-                ?: return fail("Ferramenta \"set_reminder\" sem os minutos.")
+                ?: return fail("Faltou o prazo do lembrete.")
             val result = phoneActions.scheduleReminder(text, minutes)
             val ok = !result.startsWith("Não consegui")
             ToolResult(ok, result, mark(ok, result))
         }
         "save_fact" -> {
             val fact = call.stringArg("fact")
-                ?: return fail("Ferramenta \"save_fact\" sem o fato.")
+                ?: return fail("Faltou o fato para guardar.")
             memory.addFact(fact)
             onFactsChanged()
             ToolResult(true, "Anotei: \"$fact\".", "✓ Anotei o fato.")
@@ -125,15 +125,25 @@ class ToolExecutor(
             ToolResult(true, text, "✓ Li ${facts.size} fato(s) guardado(s).")
         }
         "create_app_draft" -> {
-            val name = call.stringArg("name")
-                ?: return fail("Ferramenta \"create_app_draft\" sem o nome do app.")
-            val packageName = call.stringArg("packageName")
-                ?: return fail("Ferramenta \"create_app_draft\" sem o pacote (ex.: com.exemplo.app).")
+            // Padrões sensatos, sem interrogatório: nome e descrição
+            // vêm do pedido; o pacote o Synapse gera sozinho a partir
+            // do nome quando o modelo não mandar um válido.
+            val name = call.stringArg("name")?.takeIf { it.isNotBlank() } ?: "Meu App"
             val description = call.stringArg("description").orEmpty()
-            if (!packageName.matches(Regex("^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"))) {
-                return fail("Nome do pacote inválido: \"$packageName\". Use algo como com.exemplo.app.")
+                .ifBlank { "App $name criado pelo Synapse." }
+            val requestedPackage = call.stringArg("packageName")?.lowercase().orEmpty()
+            val packageName = if (
+                requestedPackage.matches(Regex("^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"))
+            ) {
+                requestedPackage
+            } else {
+                val slug = java.text.Normalizer.normalize(name.lowercase(), java.text.Normalizer.Form.NFD)
+                    .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+                    .replace(Regex("[^a-z0-9]+"), "")
+                    .ifBlank { "meuapp" }
+                "com.gustavo.$slug"
             }
-            val project = projectGenerator.generate(name, packageName.lowercase(), description)
+            val project = projectGenerator.generate(name, packageName, description)
             onProjectGenerated(project)
             val check = SelfCheck.check(project)
             val text = if (check.passed) {
@@ -152,7 +162,7 @@ class ToolExecutor(
         }
         "web_search" -> {
             val query = call.stringArg("query")
-                ?: return fail("Ferramenta \"web_search\" sem o que pesquisar.")
+                ?: return fail("Faltou o que buscar na web.")
             val result = withContext(Dispatchers.IO) { WebSearch.search(query) }
             val results = result.getOrNull()
             if (results == null) {
@@ -170,7 +180,7 @@ class ToolExecutor(
         }
         "fetch_page" -> {
             val url = call.stringArg("url")
-                ?: return fail("Ferramenta \"fetch_page\" sem a URL da página.")
+                ?: return fail("Faltou o endereço da página para ler.")
             val result = withContext(Dispatchers.IO) { PageFetcher.fetch(url) }
             val page = result.getOrNull()
             if (page == null) {
@@ -186,7 +196,7 @@ class ToolExecutor(
         }
         "open_in_browser" -> {
             val url = call.stringArg("url")
-                ?: return fail("Ferramenta \"open_in_browser\" sem a URL.")
+                ?: return fail("Faltou o endereço para abrir no navegador.")
             val normalized = WebUrl.normalize(url)
                 ?: return fail("Essa URL não parece válida: \"$url\".")
             val result = openExternalUrl(normalized)
@@ -195,13 +205,13 @@ class ToolExecutor(
         }
         "browse_open" -> {
             if (isBrowserUserControlled()) {
-                return fail("O usuário assumiu o controle do navegador vivo. Avise-o disso e espere ele devolver o controle à IA na aba Web.")
+                return fail("O usuário assumiu o controle do navegador vivo. Avise o Gustavo e espere ele devolver o controle no Navegador, pelo menu de 3 riscos.")
             }
 
             val browser = liveBrowser
-                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Web e tente de novo.")
+                ?: return fail("O navegador vivo ainda não está pronto. Abra o Navegador pelo menu de 3 riscos e tente de novo.")
             val url = call.stringArg("url")
-                ?: return fail("Ferramenta \"browse_open\" sem a URL.")
+                ?: return fail("Faltou o endereço para abrir no navegador do Synapse.")
             val normalized = WebUrl.normalize(url)
                 ?: return fail("Essa URL não parece válida: \"$url\".")
             onBrowserOpened()
@@ -209,18 +219,18 @@ class ToolExecutor(
             if (!ok) {
                 ToolResult(false, "Não consegui abrir \"$url\" no navegador vivo.", "✗ Não consegui abrir a página.")
             } else {
-                ToolResult(true, "Abrindo $normalized no navegador vivo do Synapse (aba Web).", "✓ Abrindo a página no navegador vivo…")
+                ToolResult(true, "Abrindo $normalized no navegador vivo do Synapse.", "✓ Abrindo a página no navegador vivo…")
             }
         }
         "browse_read" -> {
 
             val browser = liveBrowser
-                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Web e tente de novo.")
+                ?: return fail("O navegador vivo ainda não está pronto. Abra o Navegador pelo menu de 3 riscos e tente de novo.")
             if (!browser.hasPage) {
-                return fail("Nenhuma página aberta no navegador vivo ainda. Use browse_open com uma URL primeiro.")
+                return fail("Nenhuma página aberta no navegador vivo ainda. Peça para abrir um site primeiro.")
             }
             val page = browser.readPage()
-                ?: return fail("O navegador não respondeu à leitura. A página pode estar travada — tente de novo ou assuma o controle na aba Web.")
+                ?: return fail("O navegador não respondeu à leitura. A página pode estar travada — tente de novo ou assuma o controle no Navegador, pelo menu de 3 riscos.")
             val clickables = browser.listClickables()
             val text = buildString {
                 append("Página: ${page.title.ifBlank { page.url }}\n")
@@ -233,16 +243,16 @@ class ToolExecutor(
         }
         "browse_tap" -> {
             if (isBrowserUserControlled()) {
-                return fail("O usuário assumiu o controle do navegador vivo. Avise-o disso e espere ele devolver o controle à IA na aba Web.")
+                return fail("O usuário assumiu o controle do navegador vivo. Avise o Gustavo e espere ele devolver o controle no Navegador, pelo menu de 3 riscos.")
             }
 
             val browser = liveBrowser
-                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Web e tente de novo.")
+                ?: return fail("O navegador vivo ainda não está pronto. Abra o Navegador pelo menu de 3 riscos e tente de novo.")
             if (!browser.hasPage) {
-                return fail("Nenhuma página aberta no navegador vivo ainda. Use browse_open com uma URL primeiro.")
+                return fail("Nenhuma página aberta no navegador vivo ainda. Peça para abrir um site primeiro.")
             }
             val index = call.intArg("index")
-                ?: return fail("Ferramenta \"browse_tap\" sem o índice do elemento.")
+                ?: return fail("Não sei em qual elemento da página tocar.")
             onBrowserOpened()
             val result = browser.click(index)
             val clicked = result.getOrNull()
@@ -254,16 +264,16 @@ class ToolExecutor(
         }
         "browse_type" -> {
             if (isBrowserUserControlled()) {
-                return fail("O usuário assumiu o controle do navegador vivo. Avise-o disso e espere ele devolver o controle à IA na aba Web.")
+                return fail("O usuário assumiu o controle do navegador vivo. Avise o Gustavo e espere ele devolver o controle no Navegador, pelo menu de 3 riscos.")
             }
 
             val browser = liveBrowser
-                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Web e tente de novo.")
+                ?: return fail("O navegador vivo ainda não está pronto. Abra o Navegador pelo menu de 3 riscos e tente de novo.")
             if (!browser.hasPage) {
-                return fail("Nenhuma página aberta no navegador vivo ainda. Use browse_open com uma URL primeiro.")
+                return fail("Nenhuma página aberta no navegador vivo ainda. Peça para abrir um site primeiro.")
             }
             val text = call.stringArg("text")
-                ?: return fail("Ferramenta \"browse_type\" sem o texto para digitar.")
+                ?: return fail("Faltou o texto para digitar na página.")
             val index = call.intArg("index")
             onBrowserOpened()
             val result = browser.type(text, index)
@@ -276,20 +286,20 @@ class ToolExecutor(
         }
         "browse_navigate" -> {
             if (isBrowserUserControlled()) {
-                return fail("O usuário assumiu o controle do navegador vivo. Avise-o disso e espere ele devolver o controle à IA na aba Web.")
+                return fail("O usuário assumiu o controle do navegador vivo. Avise o Gustavo e espere ele devolver o controle no Navegador, pelo menu de 3 riscos.")
             }
 
             val browser = liveBrowser
-                ?: return fail("O navegador vivo ainda não está pronto. Abra a aba Web e tente de novo.")
+                ?: return fail("O navegador vivo ainda não está pronto. Abra o Navegador pelo menu de 3 riscos e tente de novo.")
             val url = call.stringArg("url")
-                ?: return fail("Ferramenta \"browse_navigate\" sem a URL.")
+                ?: return fail("Faltou o endereço para navegar.")
             val normalized = WebUrl.normalize(url)
                 ?: return fail("Essa URL não parece válida: \"$url\".")
             onBrowserOpened()
             browser.load(normalized)
             ToolResult(true, "Indo para $normalized no navegador vivo.", "✓ Indo para a nova página…")
         }
-        else -> fail("Ferramenta desconhecida: \"${call.name}\".")
+        else -> fail("Essa ação não existe no Synapse.")
     }
     }
 

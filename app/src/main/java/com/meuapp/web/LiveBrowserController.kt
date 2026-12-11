@@ -24,7 +24,7 @@ data class ClickableItem(val index: Int, val tag: String, val text: String)
  *
  * Um WebView dentro do app, que a IA dirige por JavaScript (ler a página,
  * listar botões/links, tocar num deles, digitar num campo, rolar) e que o
- * usuário pode assumir a qualquer momento na aba Web.
+ * usuário pode assumir a qualquer momento no Navegador.
  *
  * LIMITES HONESTOS (também escritos na tela, em português):
  * - A IA só enxerga o que o JavaScript devolve: título, texto visível e os

@@ -41,15 +41,7 @@ class GeminiClient {
                     "https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse&key=$encodedKey"
                 )
                 val contextText = buildString {
-                    append("Você é o Synapse, um assistente pessoal no celular do usuário. ")
-                    append("Responda em português, de forma direta e prática. ")
-                    append("Você não controla o celular inteiro: só executa as ações que o app oferece (abrir apps, alarme, lembrete e ligação), com as permissões que o usuário conceder. ")
-                    if (facts.isNotEmpty()) {
-                        append("Fatos que o usuário pediu para lembrar: ")
-                        append(facts.joinToString("; "))
-                        append(". ")
-                    }
-                    if (extraSystem.isNotBlank()) append("\n").append(extraSystem)
+                    append(SynapseSystemPrompt.build(facts, extraSystem))
                     append("Conversa recente:\n")
                     run {
                         var used = 0

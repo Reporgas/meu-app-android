@@ -1,6 +1,27 @@
-# Synapse v1.7.1 — Drawer, histórico e comando seguro
+# Synapse v1.7.2 — "Abra o site" entende o contexto
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+
+## O que mudou na v1.7.2
+
+- **"Abra o site" funciona**: depois que a IA cita um site, "abra o site", "abre o link", "abre a página" e "abre esse" abrem o domínio citado no navegador vivo do Synapse. Palavra genérica nunca vira nome de app — acabou o "app chamado site não encontrado".
+- **Dois sites citados, pergunta curta**: se a conversa citou dois domínios (ex.: tenisbard.com.br e netshoes.com.br), o Synapse pergunta qual abrir, numerado, e aceita "o primeiro", "2" ou o nome do site como resposta. Sem site citado, ele pede o link ou o nome do site.
+- **Continuação vai para a IA quando é referência**: "faz isso", "manda o link", "e o preço dele", "corrige esse código", "salva isso" e equivalentes não viram ação local burra. Comando local só quando é inequívoco sem contexto; na dúvida, a IA recebe o histórico recente e decide ferramenta ou pergunta curta. "Abra ele" sem site citado também vai para a IA, porque "ele" pode ser um app, um código ou um preço.
+- **Site explícito abre direto**: "abra tenisbard.com.br" e "abra https://exemplo.com/pagina" abrem no navegador vivo. "Abra o navegador" mostra a tela do Navegador.
+- **App real continua**: "abra o WhatsApp", "abra o app do banco" e "abrir o Banco do Brasil" seguem abrindo app. Prompt longo continua indo para a IA e "liga para 11999998888" continua pedindo confirmação.
+- **Regenerar no lugar certo**: fica na última resposta gerada pela IA no turno atual, mesmo com linha de status depois dela; resposta local não ganha Regenerar.
+- **Textos sem "aba"**: a barra inferior saiu na v1.7.1, então as orientações agora falam do menu de 3 riscos (Apps, Navegador, Projetos e criar app).
+- **Identidade corrigida**: o prompt de sistema dos três providers dizia que o Synapse "só executa as ações que o app oferece", e o modelo entendia que não tinha LLM nem programava. Agora há um prompt compartilhado (`SynapseSystemPrompt`): ele é o agente de IA do Gustavo no Poco X7 Pro, escreve e corrige código no chat, cria rascunho de app e pesquisa na web. Ferramenta de GitHub é fase seguinte, sem dizer que programar é impossível. Nada de mandar abrir Android Studio ou VS Code: compilação é GitHub Actions e instalação é APK. Nome interno de ferramenta não aparece mais para o usuário, e criar app gera o pacote sozinho, sem interrogatório.
+- **Versão**: Synapse 1.7.2 (versionCode 22). Sem permissão nova e sem segredo no código.
+
+### Como testar no Poco X7 Pro
+
+1. Instale por cima da v1.7.1 e confirme que chaves, memória e histórico continuam.
+2. Pergunte algo que faça a IA citar um site e mande "abra o site": deve abrir o domínio citado no Navegador.
+3. Numa conversa com dois sites citados, mande "abra o site": deve perguntar qual, numerado. Responda "o primeiro".
+4. Em conversa nova, mande "abra o link": deve pedir o link ou o nome do site, sem falar em app.
+5. Mande "faz isso", "manda o link" e "e o preço dele" depois de uma resposta: a IA deve responder pelo contexto, sem erro de app.
+6. Confira "abra o WhatsApp", "liga para 11999998888" (cancele) e Regenerar na última resposta da IA.
 
 ## O que mudou na v1.7.1
 

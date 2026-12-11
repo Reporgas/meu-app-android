@@ -179,7 +179,7 @@ object AiRouter {
             "Libera o Gemini 3.8 Flash, que é grátis. Neon e Hydrogen são pagos e não funcionam com a chave grátis.\n" +
             "• OpenRouter (grátis para começar): crie uma conta em openrouter.ai, copie a chave e cole em Ajustes. " +
             "Uma só chave libera Claude, GPT, Nemotron, Muse Ember e mais — os modelos grátis, como o Nemotron 3.5 Super VL, não precisam de cartão.\n\n" +
-            "Enquanto isso, posso abrir apps e executar ações: tente \"abre o WhatsApp\" ou veja a aba Apps."
+            "Enquanto isso, posso abrir apps e executar ações: tente \"abre o WhatsApp\" ou abra o menu de 3 riscos e toque em Apps."
 
     /**
      * Providers already write specific Portuguese errors (quota, invalid

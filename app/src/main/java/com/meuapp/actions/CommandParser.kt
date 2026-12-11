@@ -23,6 +23,21 @@ package com.meuapp.actions
  */
 sealed class ParsedAction {
     data class OpenApp(val appName: String) : ParsedAction()
+
+    /** "abra tenisbard.com.br" — an explicit URL/domain the user typed. */
+    data class OpenSite(val url: String, val host: String) : ParsedAction()
+
+    /**
+     * "abra o site" / "abre esse": open the site cited in the recent
+     * conversation. [explicitWeb] is true when the user said site/link/
+     * página (no site in context means ask for the link); false for a
+     * bare pronoun ("abra ele"), where no site in context means the
+     * reference may be to something else, so it goes to the AI.
+     */
+    data class OpenRecentSite(val explicitWeb: Boolean) : ParsedAction()
+
+    /** "abra o navegador" — show the live browser screen. */
+    object OpenBrowser : ParsedAction()
     data class SetAlarm(val hour: Int, val minute: Int, val label: String = "") : ParsedAction()
     data class Reminder(val text: String, val delayMinutes: Int) : ParsedAction()
     data class ReminderAt(val text: String, val hour: Int, val minute: Int) : ParsedAction()
@@ -141,6 +156,10 @@ object CommandParser {
         parseCall(politeCore)?.let { return it }
         parseAlarm(politeCore)?.let { return it }
         parseReminder(politeCore)?.let { return it }
+        // Site/link/página and bare pronouns are never an app name:
+        // "abra o site" resolves against the conversation (or asks),
+        // it must not become "app chamado site não encontrado".
+        parseOpenSite(politeCore)?.let { return it }
         parseOpenApp(politeCore)?.let { return it }
 
         return ParsedAction.Unknown
@@ -164,7 +183,9 @@ object CommandParser {
         if (trimmed.contains('?')) return false
 
         // Markdown / code / markup markers never appear in a short command.
-        val markers = listOf("`", "**", "__", "##", "](", "://", "<", ">", "{", "}", ";", "=>", "|")
+        // "://" is allowed so a short "abra https://site.com" can parse;
+        // length, line and sentence limits still keep prompts out.
+        val markers = listOf("`", "**", "__", "##", "](", "<", ">", "{", "}", ";", "=>", "|")
         if (markers.any { trimmed.contains(it) }) return false
         if (trimmed.startsWith("#") || trimmed.startsWith(">") ||
             trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ")
@@ -190,6 +211,24 @@ object CommandParser {
     private fun stripLeadingPorFavor(text: String): String =
         leadingPorFavor.replace(text, "")
 
+    /**
+     * True when the argument is only a reference to the conversation
+     * ("isso", "disso", "ele", "esse código" without the code). A local
+     * action cannot know what it points at, so the AI gets it with the
+     * recent history instead of a dumb local error. A clear command
+     * that merely mentions a pronoun ("lembre-me de ligar pra ele em
+     * 10 minutos") is not deictic-only and keeps working.
+     */
+    private fun isDeicticOnly(raw: String): Boolean {
+        val normalized = raw.lowercase().trim().trimEnd('.', '!', ' ', ',')
+            .replace(Regex("""^(o|a|os|as|um|uma)\s+"""), "")
+        return normalized in setOf(
+            "isso", "disso", "nisso", "isto", "ele", "ela", "eles", "elas",
+            "esse", "essa", "este", "esta", "desse", "dessa", "dele", "dela",
+            "aí", "ai", "lá", "la", "aquele", "aquela", "aquilo"
+        )
+    }
+
     private fun isListFactsCommand(text: String): Boolean {
         if (text.length > 48 || text.contains('\n')) return false
         var normalized = stripLeadingPorFavor(text.trim()).lowercase().trim()
@@ -212,6 +251,9 @@ object CommandParser {
             ?.groupValues?.get(1)?.trim()?.trimEnd('.', '!', ' ')
             ?: return null
         if (fact.length < 2 || wordCount(fact) > 28) return null
+        // "salva isso" / "guarde disso": only the AI, with history,
+        // knows what "isso" is. Never save the pronoun as a fact.
+        if (isDeicticOnly(fact)) return null
         return ParsedAction.SaveFact(fact)
     }
 
@@ -430,7 +472,64 @@ object CommandParser {
             .replace(Regex("""(?i)\s+para$"""), "").trim()
         if (text.isEmpty() || text.length > 110 || wordCount(text) > 18) return null
         if (text.all { it.isDigit() || it in ":h.-/ " }) return null
+        // "me lembre disso em 10 minutos" has no reminder content of
+        // its own; the AI resolves the reference from history.
+        if (isDeicticOnly(text)) return null
         return text
+    }
+
+    // ------------------------------------------------------------------
+    // Open site: explicit URL/domain, generic site/link/página, or a
+    // bare pronoun continuation. None of these is an app name.
+    // ------------------------------------------------------------------
+
+    private fun parseOpenSite(core: String): ParsedAction? {
+        if (!withinLimit(core, 160, 9)) return null
+        val match = Regex(
+            """(?i)^(abre|abra|abrir|open|acessa|acesse|acessar|entra|entre|entrar)\s+(.+)$"""
+        ).find(core) ?: return null
+        var target = match.groupValues[2].trim().trimEnd('.', '!', ' ')
+        // "entra no site", "acessa a página", "abre o link aí"
+        target = Regex("""(?i)^(no|na|em|o|a|os|as|um|uma)\s+""").replace(target, "").trim()
+        val lower = target.lowercase()
+
+        if (lower in setOf("navegador", "browser", "web", "internet")) {
+            return ParsedAction.OpenBrowser
+        }
+
+        // Generic web words, alone or with a possessive tail:
+        // "o site", "esse link", "a página dele", "o endereço aí".
+        val genericWeb = Regex(
+            """(?i)^(esse\s+|essa\s+|este\s+|esta\s+|aquele\s+|aquela\s+)?""" +
+                """(site|link|página|pagina|url|endereço|endereco)""" +
+                """(\s+(dele|dela|disso|desse|dessa|aí|ai|por favor))?$"""
+        )
+        if (genericWeb.matches(target)) {
+            return ParsedAction.OpenRecentSite(explicitWeb = true)
+        }
+
+        // Bare pronoun continuation: "abra ele", "abre esse", "abre isso".
+        // Resolved against a cited site when there is one; without one
+        // it falls back to the AI, which knows what "ele" refers to.
+        if (isDeicticOnly(target)) {
+            return ParsedAction.OpenRecentSite(explicitWeb = false)
+        }
+
+        // Explicit site the user typed: "abra tenisbard.com.br",
+        // "abre o site tenisbard.com.br", "abra https://exemplo.com/x".
+        val explicit = Regex("""(?i)^(?:site|link|página|pagina|url)\s+(\S+)$""")
+            .find(target)?.groupValues?.get(1) ?: target
+        if (!explicit.contains(' ')) {
+            RecentSiteResolver.extractSites(explicit).singleOrNull()?.let { site ->
+                // The whole target must be the site, not a sentence
+                // that merely mentions one.
+                val bare = explicit.removePrefix("https://").removePrefix("http://")
+                if (bare.startsWith(site.host) || bare.startsWith("www.${site.host}")) {
+                    return ParsedAction.OpenSite(site.url, site.host)
+                }
+            }
+        }
+        return null
     }
 
     // ------------------------------------------------------------------
@@ -444,8 +543,30 @@ object CommandParser {
                 """(?:aplicativo\s+|app\s+)?(.+)$"""
         ).find(core) ?: return null
 
-        val name = match.groupValues[2].trim().trimEnd('.', '!', ' ')
+        var name = match.groupValues[2].trim().trimEnd('.', '!', ' ')
+        // "abra o app do banco" / "o aplicativo da Caixa": the app is
+        // "banco"/"Caixa", not "do banco". Only strip when the user
+        // actually said app/aplicativo, so "Banco do Brasil" is intact.
+        if (Regex("""(?i)^(abre|abra|abrir|open)\s+(?:o\s+|a\s+|um\s+|uma\s+)?(?:aplicativo|app)\s+""")
+                .containsMatchIn(core)
+        ) {
+            name = Regex("""(?i)^(do|da|de|dos|das)\s+""").replace(name, "").trim()
+        }
         if (name.isEmpty() || name.length > 40 || wordCount(name) > 5) return null
+
+        // Generic words and bare references are not app names. Site/
+        // link/página/pronoun already returned in parseOpenSite; this
+        // is defense in depth so "esse app" never becomes an app
+        // literally called "esse app" — the AI resolves it instead.
+        val lowerName = name.lowercase()
+        if (lowerName in setOf(
+                "app", "aplicativo", "site", "link", "página", "pagina",
+                "navegador", "esse app", "este app", "aquele app",
+                "esse aplicativo", "este aplicativo", "o app", "um app"
+            ) || isDeicticOnly(name)
+        ) {
+            return null
+        }
         if (!Regex("""^[\p{L}\p{N}][\p{L}\p{N} +.\-']*$""").matches(name)) return null
         if (name.none { it.isLetter() }) return null // date/version/number, not an app
 

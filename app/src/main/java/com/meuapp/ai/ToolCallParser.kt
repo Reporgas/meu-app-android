@@ -33,17 +33,17 @@ object ToolCallParser {
             val jsonText = match.groupValues[1].trim()
             val obj = MiniJson.parseObject(jsonText)
             if (obj == null) {
-                rejected.add("Bloco tool com JSON inválido: não consegui ler.")
+                rejected.add("Não consegui ler uma ação pedida.")
                 continue
             }
             val name = obj["name"] as? String
             if (name.isNullOrBlank()) {
-                rejected.add("Bloco tool sem o campo \"name\".")
+                rejected.add("Uma ação pedida veio sem identificação.")
                 continue
             }
             val def = ToolCatalog.byName(name)
             if (def == null) {
-                rejected.add("Ferramenta desconhecida: \"$name\".")
+                rejected.add("Uma ação pedida não existe no Synapse.")
                 continue
             }
             val argsRaw = obj["args"]
@@ -54,7 +54,7 @@ object ToolCallParser {
                     argsRaw as Map<String, Any?>
                 }
                 else -> {
-                    rejected.add("Ferramenta \"$name\": o campo \"args\" precisa ser um objeto.")
+                    rejected.add("Não entendi os dados de uma ação pedida.")
                     continue
                 }
             }
@@ -63,7 +63,7 @@ object ToolCallParser {
                 value == null || (value is String && value.isBlank())
             }
             if (missing.isNotEmpty()) {
-                rejected.add("Ferramenta \"$name\": faltam argumentos: ${missing.joinToString(", ")}.")
+                rejected.add("Faltaram dados para executar uma ação.")
                 continue
             }
             val rangeError = checkRanges(name, args)
@@ -83,33 +83,33 @@ object ToolCallParser {
                 val hour = intOf("hour")
                 val minute = intOf("minute")
                 when {
-                    hour == null -> "Ferramenta \"set_alarm\": \"hour\" precisa ser um número."
-                    hour !in 0..23 -> "Ferramenta \"set_alarm\": \"hour\" vai de 0 a 23."
-                    minute == null -> "Ferramenta \"set_alarm\": \"minute\" precisa ser um número."
-                    minute !in 0..59 -> "Ferramenta \"set_alarm\": \"minute\" vai de 0 a 59."
+                    hour == null -> "A hora do alarme precisa ser um número."
+                    hour !in 0..23 -> "A hora do alarme vai de 0 a 23."
+                    minute == null -> "Os minutos do alarme precisam ser um número."
+                    minute !in 0..59 -> "Os minutos do alarme vão de 0 a 59."
                     else -> null
                 }
             }
             "set_reminder" -> {
                 val minutes = intOf("minutesFromNow")
                 when {
-                    minutes == null -> "Ferramenta \"set_reminder\": \"minutesFromNow\" precisa ser um número."
-                    minutes <= 0 -> "Ferramenta \"set_reminder\": \"minutesFromNow\" precisa ser maior que 0."
+                    minutes == null -> "O prazo do lembrete precisa ser um número."
+                    minutes <= 0 -> "O prazo do lembrete precisa ser maior que zero."
                     else -> null
                 }
             }
             "browse_tap" -> {
                 val index = intOf("index")
                 when {
-                    index == null -> "Ferramenta \"browse_tap\": \"index\" precisa ser um número."
-                    index < 0 -> "Ferramenta \"browse_tap\": \"index\" não pode ser negativo."
+                    index == null -> "Não sei em qual elemento da página tocar."
+                    index < 0 -> "Não sei em qual elemento da página tocar."
                     else -> null
                 }
             }
             "browse_type" -> {
                 val index = intOf("index")
                 when {
-                    index != null && index < 0 -> "Ferramenta \"browse_type\": \"index\" não pode ser negativo."
+                    index != null && index < 0 -> "Não sei em qual campo da página digitar."
                     else -> null
                 }
             }

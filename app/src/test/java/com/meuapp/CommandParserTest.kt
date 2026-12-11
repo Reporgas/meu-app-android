@@ -209,4 +209,102 @@ class CommandParserTest {
             ) is ParsedAction.Unknown
         )
     }
+
+    // ------------------------------------------------------------------
+    // Regression v1.7.2: "abra o site" after the AI cited
+    // tenisbard.com.br became "app chamado site não encontrado".
+    // Generic web words and bare pronouns are never an app name.
+    // ------------------------------------------------------------------
+
+    @Test
+    fun openSiteGenericWordsResolveFromContextNotApp() {
+        for (text in listOf(
+            "abra o site", "abre o link", "abre a página", "abra esse link",
+            "entra no site", "acessa a pagina", "abra o site dele"
+        )) {
+            val action = CommandParser.parse(text)
+            assertTrue("$text -> $action", action is ParsedAction.OpenRecentSite)
+            assertTrue((action as ParsedAction.OpenRecentSite).explicitWeb)
+        }
+    }
+
+    @Test
+    fun openPronounContinuationResolvesFromContextNotApp() {
+        for (text in listOf("abra ele", "abre esse", "abre isso", "abra essa")) {
+            val action = CommandParser.parse(text)
+            assertTrue("$text -> $action", action is ParsedAction.OpenRecentSite)
+            assertTrue(!(action as ParsedAction.OpenRecentSite).explicitWeb)
+        }
+    }
+
+    @Test
+    fun openExplicitDomainParsesAsSite() {
+        val bare = CommandParser.parse("abra tenisbard.com.br")
+        assertTrue(bare is ParsedAction.OpenSite)
+        assertEquals("tenisbard.com.br", (bare as ParsedAction.OpenSite).host)
+
+        val withWord = CommandParser.parse("abre o site tenisbard.com.br")
+        assertTrue(withWord is ParsedAction.OpenSite)
+        assertEquals("https://tenisbard.com.br", (withWord as ParsedAction.OpenSite).url)
+
+        val full = CommandParser.parse("abra https://exemplo.com/pagina")
+        assertTrue(full is ParsedAction.OpenSite)
+        assertEquals("exemplo.com", (full as ParsedAction.OpenSite).host)
+    }
+
+    @Test
+    fun openBrowserWordOpensBrowserNotApp() {
+        assertTrue(CommandParser.parse("abra o navegador") is ParsedAction.OpenBrowser)
+    }
+
+    @Test
+    fun openRealAppStillWorks() {
+        val whatsapp = CommandParser.parse("abra o WhatsApp")
+        assertTrue(whatsapp is ParsedAction.OpenApp)
+        assertEquals("WhatsApp", (whatsapp as ParsedAction.OpenApp).appName)
+
+        val banco = CommandParser.parse("abra o app do banco")
+        assertTrue(banco is ParsedAction.OpenApp)
+        assertEquals("banco", (banco as ParsedAction.OpenApp).appName)
+
+        val caixa = CommandParser.parse("abrir o aplicativo da Caixa")
+        assertTrue(caixa is ParsedAction.OpenApp)
+        assertEquals("Caixa", (caixa as ParsedAction.OpenApp).appName)
+    }
+
+    // ------------------------------------------------------------------
+    // Continuations that only make sense with conversation context go
+    // to the AI (Unknown here), never to a dumb local action. The AI
+    // receives the recent history and decides tool or short question.
+    // ------------------------------------------------------------------
+
+    @Test
+    fun contextContinuationsGoToAi() {
+        for (text in listOf(
+            "faz isso",
+            "manda o link",
+            "e o preço dele",
+            "corrige esse código",
+            "salva isso",
+            "guarde disso",
+            "me lembre disso em 10 minutos",
+            "liga pra ele",
+            "abre esse app",
+            "manda pra ele",
+            "e depois",
+            "continua"
+        )) {
+            assertTrue(
+                "$text -> ${CommandParser.parse(text)}",
+                CommandParser.parse(text) is ParsedAction.Unknown
+            )
+        }
+    }
+
+    @Test
+    fun clearCommandMentioningPronounStillWorks() {
+        val reminder = CommandParser.parse("lembre-me de ligar pra ele em 10 minutos")
+        assertTrue(reminder is ParsedAction.Reminder)
+        assertEquals("ligar pra ele", (reminder as ParsedAction.Reminder).text)
+    }
 }

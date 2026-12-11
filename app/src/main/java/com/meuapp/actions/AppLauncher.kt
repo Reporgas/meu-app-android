@@ -37,7 +37,7 @@ class AppLauncher(private val context: Context) {
         val starts = apps.firstOrNull { normalize(it.label).startsWith(target) }
         val contains = apps.firstOrNull { normalize(it.label).contains(target) }
         val found = exact ?: starts ?: contains
-            ?: return "Não encontrei um app chamado \"$name\" instalado. Veja a aba Apps para escolher um da lista."
+            ?: return "Não encontrei um app chamado \"$name\" instalado. Abra o menu de 3 riscos e toque em Apps para escolher um da lista."
         return openPackage(found.packageName, found.label)
     }
 

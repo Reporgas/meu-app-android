@@ -16,6 +16,7 @@ import com.meuapp.actions.CallOutcome
 import com.meuapp.actions.CommandParser
 import com.meuapp.actions.ParsedAction
 import com.meuapp.actions.PhoneActions
+import com.meuapp.actions.RecentSiteResolver
 import com.meuapp.ai.AiModel
 import com.meuapp.ai.AiProvider
 import com.meuapp.ai.AiRouter
@@ -92,7 +93,7 @@ data class SynapseUiState(
     val darkTheme: Boolean = true,
     /** Full skill catalog (28 skills) for the read-only Skills screen. */
     val skills: List<Skill> = emptyList(),
-    /** URL atual do navegador vivo (aba Web). */
+    /** URL atual do navegador vivo (Navegador). */
     val browserUrl: String = "",
     /** True enquanto uma página do navegador vivo está carregando. */
     val browserLoading: Boolean = false,
@@ -156,6 +157,14 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
     /** Anexo aguardando envio: vale para UMA mensagem; some ao enviar ou ao remover. */
     private var pendingAttachment: AttachedFile? = null
+
+    /**
+     * Sites aguardando escolha depois de "abra o site" com dois ou mais
+     * domínios citados. A próxima mensagem curta ("o primeiro",
+     * "tenisbard") resolve; qualquer outra coisa limpa a espera e
+     * segue o fluxo normal. Só em memória, nunca salvo.
+     */
+    private var pendingSiteChoices: List<RecentSiteResolver.Site> = emptyList()
 
     /**
      * Lê um arquivo escolhido no seletor do Android e deixa pronto para
@@ -373,8 +382,17 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
      */
     fun regenerateLast() {
         if (_state.value.isSending) return
-        val lastAi = _state.value.messages.lastOrNull { it.role == "synapse" } ?: return
-        if (lastAi.model.isBlank() && !lastAi.isError) return
+        // Só regenera turno que a IA respondeu (modelo ou erro dela).
+        // Linha de status/resposta local depois da resposta não bloqueia,
+        // e turno só local não tem o que regenerar. Mesma regra da UI.
+        val messages = _state.value.messages
+        val lastUserIndex = messages.indexOfLast { it.role == "user" }
+        if (lastUserIndex < 0) return
+        val hasAiReply = messages.drop(lastUserIndex + 1).any {
+            it.role == "synapse" && it.text.isNotBlank() &&
+                (it.model.isNotBlank() || it.isError)
+        }
+        if (!hasAiReply) return
         viewModelScope.launch(Dispatchers.IO) {
             val userText = memory.truncateAfterLastUser() ?: return@launch
             val clean = userText.substringBefore("\n[Arquivo anexado:").trim()
@@ -563,7 +581,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         _state.update { it.copy(browserUserControl = on) }
     }
 
-    /** Abre uma URL no navegador vivo e mostra a aba Web. */
+    /** Abre uma URL no navegador vivo e mostra o Navegador. */
     fun navigateBrowser(rawUrl: String) {
         val url = WebUrl.normalize(rawUrl)
         if (url == null) {
@@ -580,13 +598,13 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
     fun readBrowserPage() {
         viewModelScope.launch {
             if (!liveBrowser.hasPage) {
-                addSynapseMessage("Nenhuma página aberta no navegador vivo ainda. Digite uma URL na aba Web.")
+                addSynapseMessage("Nenhuma página aberta no navegador vivo ainda. Digite uma URL no Navegador, pelo menu de 3 riscos.")
                 return@launch
             }
             addSynapseMessage("Lendo a página…")
             val page = liveBrowser.readPage()
             if (page == null) {
-                addSynapseMessage("O navegador não respondeu à leitura. A página pode estar travada — tente assumir o controle na aba Web.")
+                addSynapseMessage("O navegador não respondeu à leitura. A página pode estar travada — tente assumir o controle no Navegador, pelo menu de 3 riscos.")
                 return@launch
             }
             addSynapseMessage(
@@ -621,6 +639,10 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             }
             val displayText = if (attachment == null) text
             else "$text\n[Arquivo anexado: ${attachment.name}]"
+            // Contexto ANTES desta mensagem: é dele que "abra o site" /
+            // "abre esse" tira o domínio citado, sem se confundir com
+            // o próprio comando que acabou de chegar.
+            val contextMessages = memory.messages.map { it.text }
             if (addUserMessage) addMessage(ChatMessage("user", displayText))
             _state.update { it.copy(isSending = true, generationStatus = "Pensando…") }
             val attachmentBlock = if (attachment == null) {
@@ -647,12 +669,71 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             }
             val replies = mutableListOf<String>()
             var needsAi = true
-            for (part in parts) {
+
+            // Resposta curta à pergunta "qual site?": "o primeiro",
+            // "2", "tenisbard". Se não escolher nada, a espera cai e
+            // a mensagem segue o fluxo normal (local inequívoco ou IA).
+            if (pendingSiteChoices.isNotEmpty() && attachment == null && addUserMessage) {
+                val chosen = RecentSiteResolver.choose(text, pendingSiteChoices)
+                pendingSiteChoices = emptyList()
+                if (chosen != null) {
+                    navigateBrowser(chosen.url)
+                    replies.add("Abrindo ${chosen.host} no navegador do Synapse.")
+                }
+            }
+
+            // Continuação com pronome sem site citado ("abra ele" falando
+            // de um app, de um código, de um preço): o interpretador
+            // local não sabe do que se trata. Nada roda local; a IA
+            // recebe o histórico recente e decide ferramenta ou pergunta.
+            val pronounWithoutSite = parts.any { part ->
+                val action = CommandParser.parse(part)
+                action is ParsedAction.OpenRecentSite && !action.explicitWeb &&
+                    RecentSiteResolver.resolve(contextMessages) is RecentSiteResolver.Resolution.None
+            }
+
+            for (part in if (pronounWithoutSite || replies.isNotEmpty()) emptyList() else parts) {
                 val action = CommandParser.parse(part)
                 if (action is ParsedAction.Unknown) continue
                 needsAi = false
                 when (action) {
                     is ParsedAction.OpenApp -> replies.add(appLauncher.openByName(action.appName))
+                    is ParsedAction.OpenSite -> {
+                        navigateBrowser(action.url)
+                        replies.add("Abrindo ${action.host} no navegador do Synapse.")
+                    }
+                    is ParsedAction.OpenBrowser -> {
+                        _state.update { it.copy(tab = Tab.BROWSER) }
+                        replies.add("Abrindo o navegador do Synapse. Para abrir um site, é só me dizer o endereço.")
+                    }
+                    is ParsedAction.OpenRecentSite -> {
+                        when (val resolution = RecentSiteResolver.resolve(contextMessages)) {
+                            is RecentSiteResolver.Resolution.One -> {
+                                navigateBrowser(resolution.site.url)
+                                replies.add("Abrindo ${resolution.site.host} no navegador do Synapse.")
+                            }
+                            is RecentSiteResolver.Resolution.Ambiguous -> {
+                                pendingSiteChoices = resolution.sites
+                                val options = resolution.sites
+                                    .mapIndexed { index, site -> "${index + 1}. ${site.host}" }
+                                    .joinToString("\n")
+                                replies.add(
+                                    "Qual site você quer abrir?\n$options\n" +
+                                        "Responda o número ou o nome do site."
+                                )
+                            }
+                            is RecentSiteResolver.Resolution.None -> {
+                                // explicitWeb: pediu site/link e não há
+                                // nenhum citado — pede o endereço, sem
+                                // falar em app instalado. Pronome sem
+                                // site já foi desviado para a IA acima.
+                                replies.add(
+                                    "Não tenho um site citado aqui na conversa. " +
+                                        "Me manda o link ou o nome do site que eu abro."
+                                )
+                            }
+                        }
+                    }
                     is ParsedAction.SetAlarm -> replies.add(phoneActions.setAlarm(action.hour, action.minute, action.label))
                     is ParsedAction.Reminder -> replies.add(phoneActions.scheduleReminder(action.text, action.delayMinutes))
                     is ParsedAction.ReminderAt -> replies.add(phoneActions.scheduleReminderAtTime(action.text, action.hour, action.minute))
@@ -1374,7 +1455,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                 addSynapseMessage(
                     "Projeto \"${project.appName}\" gerado no celular, com ${project.files.size} arquivos. " +
                         "Verificação automática: passou (todos os arquivos existem e o código está equilibrado). " +
-                        "Veja os passos na aba Criar app para enviar ao GitHub e compilar na nuvem."
+                        "Veja os passos em Projetos e criar app, no menu de 3 riscos para enviar ao GitHub e compilar na nuvem."
                 )
                 return
             }
@@ -1384,7 +1465,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             if (resolved == null) {
                 addSynapseMessage(
                     "Projeto \"${project.appName}\" gerado com ${project.files.size} arquivos, mas a verificação encontrou problemas: $issueText. " +
-                        "Configure uma chave em Ajustes para eu tentar corrigir, ou revise os arquivos na aba Criar app."
+                        "Configure uma chave em Ajustes para eu tentar corrigir, ou revise os arquivos em Projetos e criar app, no menu de 3 riscos."
                 )
                 return
             }
