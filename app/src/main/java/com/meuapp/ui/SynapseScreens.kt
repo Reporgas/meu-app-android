@@ -198,6 +198,11 @@ fun SynapseApp(viewModel: SynapseViewModel) {
     var renameTarget by remember { mutableStateOf<ConversationSummary?>(null) }
     var renameText by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<ConversationSummary?>(null) }
+    var modelMenuOpen by remember { mutableStateOf(false) }
+    val selectedModelLabel = ModelCatalog.pickerChips
+        .firstOrNull { it.first == state.selectedModelId }?.second
+        ?: ModelCatalog.byId(state.selectedModelId)?.displayName
+        ?: "Automático"
 
     fun closeDrawer() {
         scope.launch { drawerState.close() }
