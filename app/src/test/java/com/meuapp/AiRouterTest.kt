@@ -157,6 +157,12 @@ class AiRouterTest {
     }
 
     @Test
+    fun shortAnalysisDoesNotTriggerThreeCallResearchMode() {
+        assertFalse(AiRouter.shouldUseResearchMode("analise isso"))
+        assertTrue(AiRouter.shouldUseResearchMode("pesquise e compare as opções"))
+    }
+
+    @Test
     fun isCodeTaskDetectsPortugueseKeywords() {
         assertTrue(AiRouter.isCodeTask("crie um código em Lua para o Roblox"))
         assertFalse(AiRouter.isCodeTask("que horas são?"))

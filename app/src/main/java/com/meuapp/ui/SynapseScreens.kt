@@ -70,6 +70,13 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -180,7 +187,7 @@ fun SynapseApp(viewModel: SynapseViewModel) {
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "v1.6.0",
+                            "v1.7.0",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -720,29 +727,13 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     var input by remember { mutableStateOf("") }
-    // Micro-feedback do botão Enviar: scale ao pressionar e alpha
-    // quando desabilitado (v1.5.8, adaptado para o FilledIconButton).
-    val sendInteractionSource = remember { MutableInteractionSource() }
-    val sendPressed by sendInteractionSource.collectIsPressedAsState()
-    val sendScale by animateFloatAsState(
-        targetValue = if (sendPressed) 0.92f else 1f,
-        animationSpec = spring(),
-        label = "sendScale"
-    )
-    val sendEnabled = !state.isSending && input.isNotBlank()
-    val sendAlpha by animateFloatAsState(
-        targetValue = if (sendEnabled) 1f else 0.5f,
-        label = "sendAlpha"
-    )
+    var modelMenuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     val callPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> viewModel.onCallPermissionResult(granted) }
 
-    // Anexo de arquivo (v1.5.4): o seletor do Android (GetContent) não
-    // precisa de permissão nova — ele libera a leitura só do arquivo
-    // escolhido. O tipo e o tamanho são validados no ViewModel.
     val attachLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
@@ -760,37 +751,69 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
             listState.animateScrollToItem(state.messages.size - 1)
         }
     }
+    // Streaming: acompanha o fim só se o usuário já estava perto do fim.
+    val lastTextLength = state.messages.lastOrNull()?.text?.length ?: 0
+    LaunchedEffect(lastTextLength) {
+        if (state.isSending && state.messages.isNotEmpty()) {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            if (lastVisible >= state.messages.size - 2) {
+                listState.scrollToItem(state.messages.size - 1)
+            }
+        }
+    }
+
+    val selectedModelLabel = ModelCatalog.pickerChips
+        .firstOrNull { it.first == state.selectedModelId }?.second
+        ?: ModelCatalog.byId(state.selectedModelId)?.displayName
+        ?: "Automático"
+    val lastAiIndex = state.messages.indexOfLast {
+        it.role == "synapse" && !it.isError && it.text.isNotBlank()
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // 1. Seletor de modelo, compacto, logo abaixo do topo.
+        // Topo discreto (v1.7.0): modelo + nova conversa, sem fileira de chips.
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            for ((modelId, label) in ModelCatalog.pickerChips) {
-                val selected = state.selectedModelId == modelId
-                if (selected) {
-                    Button(onClick = { viewModel.selectModel(modelId) }) { Text(label) }
-                } else {
-                    OutlinedButton(onClick = { viewModel.selectModel(modelId) }) { Text(label) }
+            Box {
+                TextButton(onClick = { modelMenuOpen = true }) {
+                    Text(selectedModelLabel, style = MaterialTheme.typography.labelLarge)
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown,
+                        contentDescription = "Escolher modelo",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false }) {
+                    for ((modelId, label) in ModelCatalog.pickerChips) {
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                viewModel.selectModel(modelId)
+                                modelMenuOpen = false
+                            }
+                        )
+                    }
                 }
             }
-            // Espaço no fim da rolagem para o último chip nunca ficar cortado na borda.
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.weight(1f))
+            TextButton(onClick = { viewModel.newConversation() }) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Nova conversa")
+            }
         }
-        // 2. Aviso de "sem chave" — pode ser dispensado, não é rodapé fixo.
         if (!state.hasGeminiKey && !state.hasOpenRouterKey && !state.hasNvidiaKey && !state.keyBannerDismissed) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "Sem chave de IA: o chat responde comandos e ações no celular. " +
-                        "Configure uma chave em Ajustes para conversar com a IA.",
+                    "Sem chave de IA: configure uma chave em Ajustes para conversar com a IA.",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f)
                 )
@@ -798,77 +821,48 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
             }
             Spacer(modifier = Modifier.height(8.dp))
         }
-        // 3. Mensagens no meio.
-        // O indicador de digitação só aparece enquanto a IA responde E
-        // a última mensagem ainda não é uma resposta com texto crescendo.
+
         val lastMessage = state.messages.lastOrNull()
         val showTyping = state.isSending &&
             !(lastMessage != null && lastMessage.role == "synapse" && lastMessage.text.isNotBlank())
-        // Estado vazio (v1.6.0): sem mensagens e sem resposta em curso,
-        // mostra o convite centralizado. A lista começa vazia de verdade —
-        // o ViewModel não injeta mais a mensagem de boas-vindas.
         if (state.messages.isEmpty() && !state.isSending) {
-            EmptyChatState(modifier = Modifier.weight(1f))
+            EmptyChatState(
+                modifier = Modifier.weight(1f),
+                onSuggestion = { prompt -> viewModel.sendMessage(prompt) }
+            )
         } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
             ) {
-                itemsIndexed(state.messages, key = { index, _ -> index }) { _, message ->
-                    AnimatedVisibility(
-                        visible = true,
-                        enter = fadeIn(animationSpec = tween(250)) +
-                            slideInVertically(
-                                initialOffsetY = { it / 4 },
-                                animationSpec = tween(250)
-                            ),
-                        modifier = Modifier.animateItem()
-                    ) {
-                        MessageBubble(message) {
-                            if (message.role != "user") viewModel.shareAsTxt(message.text)
-                        }
-                    }
+                itemsIndexed(
+                    state.messages,
+                    key = { index, message -> "${message.time}-$index" }
+                ) { index, message ->
+                    MessageBubble(
+                        message = message,
+                        isStreaming = state.isSending && index == state.messages.lastIndex &&
+                            message.role == "synapse",
+                        canRegenerate = !state.isSending && index == lastAiIndex &&
+                            message.model.isNotBlank(),
+                        onShareText = { viewModel.shareText(message.text) },
+                        onShareTxt = { viewModel.shareAsTxt(message.text) },
+                        onRegenerate = { viewModel.regenerateLast() }
+                    )
                 }
-                // O indicador só aparece enquanto a IA responde E a última
-                // mensagem ainda não é uma resposta com texto crescendo
-                // (streaming): com `isSending` puro, a bolha de "digitando"
-                // ficaria sobreposta ao placeholder que já está crescendo.
                 if (showTyping) {
-                    item {
-                        AnimatedVisibility(
-                            visible = true,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut()
-                        ) {
-                            TypingBubble()
-                        }
-                    }
+                    item { TypingBubble() }
                 }
             }
         }
-        // 4. Ações rápidas logo acima do campo de texto.
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            OutlinedButton(onClick = { viewModel.setTab(Tab.APPS) }) { Text("Abrir app") }
-            OutlinedButton(onClick = { input = "alarme às " }) { Text("Alarme") }
-            OutlinedButton(onClick = { input = "lembre-me de  em 10 minutos" }) { Text("Lembrete") }
-            OutlinedButton(onClick = { input = "ligar para " }) { Text("Ligar") }
-            OutlinedButton(onClick = { viewModel.setTab(Tab.BROWSER) }) { Text("Web") }
-            // Espaço no fim da rolagem para o último chip nunca ficar cortado na borda.
-            Spacer(modifier = Modifier.width(12.dp))
-        }
-        // 5. Chip do arquivo anexado (nome + tamanho, com X para remover)
-        // e aviso do anexo (tipo não aceito, arquivo grande, erro de leitura).
+
         val attachedName = state.attachedFileName
         if (attachedName != null) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -878,7 +872,7 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { viewModel.removeAttachment() }) { Text("X") }
+                TextButton(onClick = { viewModel.removeAttachment() }) { Text("Remover") }
             }
         }
         val attachNotice = state.attachmentNotice
@@ -887,28 +881,34 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                 attachNotice,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
             )
         }
-        // Console de Execução (v1.6.0): log real das ferramentas da
-        // última mensagem, colapsável, logo acima do input.
         if (state.toolLog.isNotEmpty()) {
             ToolConsole(log = state.toolLog)
         }
-        // 6. Campo de texto em pílula embaixo, com o botão de anexo (+)
-        // dentro do campo e o Enviar circular à direita.
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        if (state.isSending && state.generationStatus.isNotBlank()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
-                    .animateContentSize(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    state.generationStatus,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // Input limpo (v1.7.0): +, campo expansível, Enviar ou Parar.
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
-                // Anexo real (v1.5.4, GetContent): o botão é o "+" da
-                // referência, mas abre o seletor de arquivos de verdade.
                 IconButton(
                     onClick = { attachLauncher.launch("*/*") },
                     enabled = !state.isSending,
@@ -919,7 +919,7 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                 TextField(
                     value = input,
                     onValueChange = { input = it },
-                    placeholder = { Text("Digite aqui...") },
+                    placeholder = { Text("Mensagem para o Synapse…") },
                     shape = RoundedCornerShape(28.dp),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -932,7 +932,7 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                         focusedTextColor = MaterialTheme.colorScheme.onSurface,
                         unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                     ),
-                    maxLines = 5,
+                    maxLines = 6,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(
                         onSend = {
@@ -940,31 +940,43 @@ private fun ChatScreen(viewModel: SynapseViewModel) {
                                 viewModel.sendMessage(input)
                                 input = ""
                             }
-                            focusManager.clearFocus()
                         }
                     ),
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                    modifier = Modifier.weight(1f)
                 )
-                FilledIconButton(
-                    onClick = {
-                        viewModel.sendMessage(input)
-                        input = ""
-                        focusManager.clearFocus()
-                    },
-                    enabled = sendEnabled,
-                    interactionSource = sendInteractionSource,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier.size(48.dp).scale(sendScale).alpha(sendAlpha)
-                ) {
-                    Icon(Icons.Filled.Send, contentDescription = "Enviar")
+                if (state.isSending) {
+                    FilledIconButton(
+                        onClick = { viewModel.stopGeneration() },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        ),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(Icons.Filled.Stop, contentDescription = "Parar geração")
+                    }
+                } else {
+                    FilledIconButton(
+                        onClick = {
+                            viewModel.sendMessage(input)
+                            input = ""
+                            focusManager.clearFocus()
+                        },
+                        enabled = input.isNotBlank(),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(Icons.Filled.Send, contentDescription = "Enviar")
+                    }
                 }
             }
         }
     }
 }
+
 
 /**
  * Indicador de digitação: três pontos pulsando com atraso escalonado,
@@ -988,10 +1000,7 @@ private fun TypingBubble() {
         )
     }
     Row(
-        modifier = Modifier.fillMaxWidth(0.85f)
-            .clip(RoundedCornerShape(topStart = 0.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         dotAlphas.forEach { alphaState ->
@@ -1013,16 +1022,23 @@ private fun TypingBubble() {
  * estado só aparece com o histórico vazio.)
  */
 @Composable
-private fun EmptyChatState(modifier: Modifier = Modifier) {
+private fun EmptyChatState(
+    modifier: Modifier = Modifier,
+    onSuggestion: (String) -> Unit = {}
+) {
+    val suggestions = listOf(
+        "Me explica um assunto de forma simples",
+        "Cria um plano para o meu projeto",
+        "Revisa este código e aponta os problemas",
+        "Pesquise e compare duas opções para mim"
+    )
     Column(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
-            modifier = Modifier
-                .size(96.dp)
-                .clip(RoundedCornerShape(24.dp))
+            modifier = Modifier.size(80.dp).clip(RoundedCornerShape(24.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
@@ -1030,23 +1046,27 @@ private fun EmptyChatState(modifier: Modifier = Modifier) {
                 imageVector = Icons.Filled.AutoAwesome,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(42.dp)
             )
         }
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
         Text(
             text = "Como posso ajudar hoje?",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "Peça para abrir apps, criar códigos ou pesquisar na web.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center
         )
+        Spacer(modifier = Modifier.height(20.dp))
+        for (suggestion in suggestions) {
+            OutlinedButton(
+                onClick = { onSuggestion(suggestion) },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Text(suggestion, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
+            }
+        }
     }
 }
 /**
@@ -1161,203 +1181,236 @@ private fun rememberCopyAction(text: String, toastMessage: String = "Mensagem co
     }
 }
 
-/** Um trecho da mensagem: texto normal ou bloco de código cercado por ```. */
-private sealed interface MessageSegment {
-    data class Text(val text: String) : MessageSegment
-    data class Code(val language: String, val code: String) : MessageSegment
-}
-
-private val CODE_FENCE_REGEX = Regex("```(\\w*)\\n(.*?)```", RegexOption.DOT_MATCHES_ALL)
-
-/**
- * Divide a mensagem em texto normal e blocos de código (v1.6.1).
- * Só vale cerca COMPLETA (``` abre e fecha): cerca sem fechar ou
- * bloco vazio continua como texto normal — mensagem sem código não muda.
- */
-private fun splitMessageSegments(text: String): List<MessageSegment> {
-    val segments = mutableListOf<MessageSegment>()
-    var lastEnd = 0
-    for (match in CODE_FENCE_REGEX.findAll(text)) {
-        if (match.range.first > lastEnd) {
-            segments.add(MessageSegment.Text(text.substring(lastEnd, match.range.first)))
-        }
-        val code = match.groupValues[2].trim('\n')
-        if (code.isBlank()) {
-            segments.add(MessageSegment.Text(match.value))
-        } else {
-            segments.add(MessageSegment.Code(match.groupValues[1], code))
-        }
-        lastEnd = match.range.last + 1
-    }
-    if (lastEnd < text.length) {
-        segments.add(MessageSegment.Text(text.substring(lastEnd)))
-    }
-    if (segments.isEmpty()) segments.add(MessageSegment.Text(text))
-    return segments
-}
-
-/**
- * Bloco de código de uma resposta da IA (v1.6.1): fundo próprio,
- * fonte monospace, botão "Copiar" no topo que copia SÓ esse código
- * (Toast "Código copiado"). O código também é selecionável.
- */
-@Composable
-private fun CodeBlock(code: String, language: String) {
-    val copyCode = rememberCopyAction(code, "Código copiado")
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    if (language.isNotBlank()) language else "código",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                TextButton(onClick = copyCode) {
-                    Icon(
-                        Icons.Filled.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Copiar")
-                }
-            }
-            SelectionContainer {
-                Text(
-                    code,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(message: ChatMessage, onShareTxt: () -> Unit = {}) {
+private fun MessageBubble(
+    message: ChatMessage,
+    isStreaming: Boolean = false,
+    canRegenerate: Boolean = false,
+    onShareText: () -> Unit = {},
+    onShareTxt: () -> Unit = {},
+    onRegenerate: () -> Unit = {}
+) {
     val isUser = message.role == "user"
-    // Toque longo copia a mensagem inteira (v1.6.1). indication = null
-    // para o toque não mudar o visual da bolha (sem ripple).
     val copyWholeMessage = rememberCopyAction(message.text)
-    val bubbleInteractionSource = remember { MutableInteractionSource() }
-    val bubbleLongPress = Modifier.combinedClickable(
-        interactionSource = bubbleInteractionSource,
-        indication = null,
-        onClick = {},
-        onLongClick = copyWholeMessage
-    )
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
-    ) {
-        if (!isUser) {
-            Text(
-                "Synapse",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (message.isError) {
-            // Erro da IA: cartão próprio, com borda e ícone de aviso — nunca um balão cinza comum.
-            // Texto selecionável e copiável por toque longo, como a bolha normal (v1.6.1).
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color.Transparent,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                modifier = Modifier.fillMaxWidth(0.85f).then(bubbleLongPress)
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Icon(
-                        Icons.Filled.Warning,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(end = 8.dp).size(20.dp)
+    var menuOpen by remember { mutableStateOf(false) }
+
+    if (isUser) {
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            Box {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth(0.85f).combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                        onLongClick = { menuOpen = true }
                     )
+                ) {
                     SelectionContainer {
                         Text(
                             message.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                         )
                     }
                 }
+                MessageMenu(
+                    expanded = menuOpen,
+                    message = message,
+                    onDismiss = { menuOpen = false },
+                    onCopy = copyWholeMessage,
+                    onShareText = onShareText,
+                    onShareTxt = null
+                )
             }
-            return@Column
         }
-        // Bolha da IA: surfaceVariant com o canto superior-esquerdo reto;
-        // bolha do usuário: primary com o canto superior-direito reto.
-        // Texto do usuário em onPrimary (o primary âmbar é claro no tema
-        // escuro e escuro no claro — o texto padrão não teria contraste).
-        val bubbleShape = if (isUser) {
-            RoundedCornerShape(topStart = 16.dp, topEnd = 0.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
-        } else {
-            RoundedCornerShape(topStart = 0.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
-        }
-        Surface(
-            shape = bubbleShape,
-            color = if (isUser) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth(0.85f).then(bubbleLongPress)
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+        return
+    }
+
+    // IA (v1.7.0): sem bolha, largura total, avatar/nome discretos.
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.size(28.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
             ) {
-                // Texto normal selecionável; blocos ``` viram CodeBlock
-                // com botão "Copiar" próprio (v1.6.1). Sem cerca, é um
-                // único trecho de texto — igual a antes.
-                val segments = remember(message.text) { splitMessageSegments(message.text) }
-                for (segment in segments) {
-                    when (segment) {
-                        is MessageSegment.Text -> SelectionContainer {
+                Icon(
+                    Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                "Synapse",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Box(
+            modifier = Modifier.fillMaxWidth().combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+                onLongClick = { if (!isStreaming) menuOpen = true }
+            )
+        ) {
+            when {
+                message.isError -> Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(end = 8.dp).size(20.dp)
+                        )
+                        SelectionContainer {
                             Text(
-                                segment.text,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (isUser) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurface
+                                message.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
                             )
                         }
-                        is MessageSegment.Code -> CodeBlock(code = segment.code, language = segment.language)
                     }
                 }
-                if (!isUser && message.model.isNotBlank()) {
-                    Text(
-                        "— via ${message.model}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                message.text.isBlank() -> Text(
+                    "Pensando…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                else -> MarkdownText(markdown = message.text, modifier = Modifier.fillMaxWidth())
+            }
+        }
+
+        if (!isStreaming && message.text.isNotBlank()) {
+            Row(
+                modifier = Modifier.padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MessageActionButton(
+                    icon = Icons.Filled.ContentCopy,
+                    label = "Copiar",
+                    onClick = copyWholeMessage
+                )
+                MessageActionButton(
+                    icon = Icons.Filled.Share,
+                    label = "Compartilhar",
+                    onClick = onShareText
+                )
+                if (canRegenerate) {
+                    MessageActionButton(
+                        icon = Icons.Filled.Refresh,
+                        label = "Regenerar",
+                        onClick = onRegenerate
                     )
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            Icons.Filled.MoreVert,
+                            contentDescription = "Mais ações da mensagem",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    MessageMenu(
+                        expanded = menuOpen,
+                        message = message,
+                        onDismiss = { menuOpen = false },
+                        onCopy = copyWholeMessage,
+                        onShareText = onShareText,
+                        onShareTxt = onShareTxt
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    TextButton(onClick = onClick) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Menu da mensagem (v1.7.0): detalhes técnicos só aqui, não na tela. */
+@Composable
+private fun MessageMenu(
+    expanded: Boolean,
+    message: ChatMessage,
+    onDismiss: () -> Unit,
+    onCopy: () -> Unit,
+    onShareText: () -> Unit,
+    onShareTxt: (() -> Unit)?
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("Copiar") },
+            onClick = { onCopy(); onDismiss() }
+        )
+        DropdownMenuItem(
+            text = { Text("Compartilhar texto") },
+            onClick = { onShareText(); onDismiss() }
+        )
+        if (onShareTxt != null) {
+            DropdownMenuItem(
+                text = { Text("Salvar como TXT") },
+                onClick = { onShareTxt(); onDismiss() }
+            )
+        }
+        if (message.model.isNotBlank() || message.skills.isNotBlank()) {
+            HorizontalDivider()
+            if (message.model.isNotBlank()) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            "Modelo: ${message.model}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = onDismiss
+                )
+            }
+            DropdownMenuItem(
+                text = {
                     Text(
                         if (message.skills.isNotBlank()) "Skills: ${message.skills}"
                         else "Skills: nenhuma específica",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-            }
-        }
-        // "Salvar como TXT" (v1.5.4): só nas respostas da IA — grava a
-        // resposta num .txt e abre a tela de envio do Android.
-        if (!isUser && !message.isError) {
-            TextButton(onClick = onShareTxt) { Text("Salvar como TXT") }
+                },
+                onClick = onDismiss
+            )
         }
     }
 }
+
 
 // ---------------------------------------------------------------------------
 // Apps
@@ -1714,7 +1767,7 @@ private fun SettingsScreen(viewModel: SynapseViewModel) {
     // O salvamento das chaves é explícito (saveSettings só roda aqui),
     // por isso o botão fica fixo no rodapé. Os Switches de Preferências
     // salvam na hora, como antes.
-    // Sem TopAppBar própria: o SynapseApp já tem a sua ("Synapse v1.6.0").
+    // Sem TopAppBar própria: o SynapseApp já tem a sua ("Synapse v1.7.0").
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {

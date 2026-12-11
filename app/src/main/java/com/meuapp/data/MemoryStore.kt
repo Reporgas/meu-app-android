@@ -98,6 +98,30 @@ class MemoryStore(context: Context) {
         }
     }
 
+    /** Nova conversa (v1.7.0): apaga só as mensagens; fatos e ajustes ficam. */
+    fun clearMessages() {
+        synchronized(lock) {
+            messages = mutableListOf()
+            saveLocked()
+        }
+    }
+
+    /**
+     * Regenerar (v1.7.0): remove tudo depois da última mensagem do
+     * usuário e devolve o texto dela, sem duplicá-la. Null se não
+     * houver mensagem do usuário.
+     */
+    fun truncateAfterLastUser(): String? {
+        synchronized(lock) {
+            val idx = messages.indexOfLast { it.role == "user" }
+            if (idx < 0) return null
+            val text = messages[idx].text
+            messages = messages.take(idx + 1).toMutableList()
+            saveLocked()
+            return text
+        }
+    }
+
     fun clearAll() {
         synchronized(lock) {
             messages = mutableListOf()

@@ -1,6 +1,28 @@
-# Synapse v2.6.1
+# Synapse v1.7.0 — Chat com cara de IA
 
 Assistente pessoal para Android, com chat com várias IAs, memória no celular, abertura de apps e execução de ações, e um modo para criar novos apps.
+
+## O que mudou na v1.7.0 — Fase A + essencial da Fase B (antes do agente de código GitHub)
+
+- **Resposta da IA sem bolha, em largura total**, com avatar/nome discretos. Mensagem do usuário em bolha pequena à direita. Saiu da tela principal o texto de debug ("— via modelo", "Skills: ...", botão "Salvar como TXT" em toda resposta) — isso agora fica no menu **⋮** da mensagem.
+- **Markdown de verdade, sem dependência nova** (`ui/MarkdownParser.kt` + `ui/MarkdownText.kt`, com testes): títulos, **negrito**, *itálico*, listas ordenadas/não ordenadas, citação, link clicável, `código inline` e bloco de código com botão **Copiar**. Cerca ``` ainda aberta durante o streaming vira bloco de código, sem mostrar a cerca crua.
+- **Ações visíveis embaixo da resposta**: **Copiar**, **Compartilhar** e **Regenerar** (na última resposta). Toque longo abre menu Copiar/Compartilhar/Salvar como TXT/detalhes. Compartilhar agora é **texto nativo do Android** (WhatsApp etc.), não arquivo TXT; Salvar como TXT continua no menu.
+- **Regenerar** apaga as respostas depois do último pedido e responde de novo sem duplicar a mensagem do usuário (anexo não é reenviado). **Nova conversa** limpa só as mensagens — fatos, chaves e ajustes ficam.
+- **Chat limpo**: saíram os chips Abrir app/Alarme/Lembrete/Ligar/Web de cima do teclado. Topo discreto com seletor de modelo em menu + Nova conversa. Estado vazio com sugestões tocáveis de conversa/código. Input: **+** anexo, campo expansível, **Enviar** ou **Parar** durante a geração.
+- **Parar cancela de verdade**: cancela o job da geração, libera a UI na hora, guarda o texto parcial como "[Geração interrompida]" e os provedores (Gemini/NVIDIA/OpenRouter) checam o cancelamento a cada trecho do streaming. Limite honesto: se a rede ficar muda sem mandar trecho novo, a leitura de fundo só percebe no próximo trecho ou no timeout — a tela, porém, libera na hora.
+- **Velocidade essencial**: chat comum continua no modelo rápido (Flash/Super VL); código continua no modelo forte. Skill só com pedido relevante (conversa curta não carrega corpo de skill; chat no máximo 1 skill, corpo truncado a 1.800 caracteres). Histórico enviado limitado por mensagens e caracteres (comum: 12 msgs/30 mil caracteres; Ultra: 24/60 mil), fatos preservados. Sem ferramenta, sem segunda chamada (já era assim, conferido). Modo pesquisa de 3 chamadas só para pedido claramente profundo. Fallback 429 rápido primeiro (Super VL/Flash/Ember), Ultra gigante só no fim da fila, sempre avisado. Indicador discreto Pensando/Usando ferramenta/Escrevendo. Streaming atualiza a tela no máximo ~12x/s e sem animação pesada por mensagem.
+- **Preservado**: chaves/configurações, memória/fatos, anexo, ferramentas existentes, outras abas e permissões. **Sem permissão nova e sem segredo no código.**
+- **Versão**: Synapse 1.7.0 (versionCode 20).
+
+### Como testar no Poco X7 Pro
+
+1. Instale o APK por cima do atual (chaves e memória devem continuar).
+2. Nova conversa → toque numa sugestão ou mande "Oi, me ajuda?" — resposta em largura total, sem "via modelo/Skills" na tela.
+3. Peça: "Responda com um título, negrito, uma lista e um bloco de código Kotlin" — confira a formatação e o Copiar do bloco.
+4. Embaixo da resposta: Copiar, Compartilhar (deve abrir o WhatsApp com **texto**, não arquivo) e Regenerar (não duplica seu pedido).
+5. Toque longo numa resposta → menu com Salvar como TXT e detalhes de modelo/skills.
+6. Peça uma resposta longa e toque **Parar** no meio — a tela libera e o parcial fica marcado como interrompido.
+7. Confira que anexo (+), outras abas e Ajustes continuam como antes.
 
 ## O que mudou na v2.6.1 — Copiar mensagens e código no chat (v1.6.1)
 

@@ -1,7 +1,9 @@
 package com.meuapp.ai
 
 import com.meuapp.data.ChatMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,7 +51,15 @@ class GeminiClient {
                     }
                     if (extraSystem.isNotBlank()) append("\n").append(extraSystem)
                     append("Conversa recente:\n")
-                    history.takeLast(10).forEach { append(it.role).append(": ").append(it.text).append("\n") }
+                    run {
+                        var used = 0
+                        val recent = history.takeLast(12).reversed().takeWhile { msg ->
+                            val fits = used == 0 || used + msg.text.length <= 30_000
+                            if (fits) used += msg.text.length
+                            fits
+                        }.reversed()
+                        recent.forEach { append(it.role).append(": ").append(it.text).append("\n") }
+                    }
                     append("user: ").append(userText)
                 }
                 val body = JSONObject().apply {
@@ -72,6 +82,7 @@ class GeminiClient {
                 val accumulated = StringBuilder()
                 connection.inputStream.bufferedReader().useLines { lines ->
                     for (line in lines) {
+                    ensureActive()
                         val data = line.trim()
                         if (!data.startsWith("data:")) continue
                         val json = data.removePrefix("data:").trim()
@@ -100,6 +111,8 @@ class GeminiClient {
                 } else {
                     Result.success(text)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Result.failure(Exception("Não consegui falar com a IA agora: ${e.message ?: "sem conexão"}."))
             }

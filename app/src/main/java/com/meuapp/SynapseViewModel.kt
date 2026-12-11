@@ -45,7 +45,9 @@ import com.meuapp.skills.SkillRouter
 import com.meuapp.web.LiveBrowserController
 import com.meuapp.web.WebSearch
 import com.meuapp.web.WebUrl
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -101,7 +103,9 @@ data class SynapseUiState(
     val attachmentNotice: String? = null,
     /** Console de Execução (v1.6.0): linhas reais das ferramentas
      * executadas na última mensagem — limpo a cada novo envio. */
-    val toolLog: List<ToolLogEntry> = emptyList()
+    val toolLog: List<ToolLogEntry> = emptyList(),
+    /** Status discreto da geração (v1.7.0): Pensando/Escrevendo/ferramenta. */
+    val generationStatus: String = ""
 )
 
 class SynapseViewModel(application: Application) : AndroidViewModel(application) {
@@ -136,6 +140,11 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
     /** Skills auto-activated for the current AI turn (shown under each reply). */
     private var currentTurnSkills: List<Skill> = emptyList()
+
+    /** Job da geração atual (v1.7.0): o botão Parar cancela este job. */
+    private var sendJob: Job? = null
+    private var streamingText: String = ""
+    private var lastStreamingUiUpdate: Long = 0L
 
     /** Arquivo anexado no chat, só na memória (v1.5.4): nunca vai para o MemoryStore. */
     private data class AttachedFile(val name: String, val content: String)
@@ -236,6 +245,77 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
     fun shareAsTxt(text: String) {
         if (text.isBlank()) return
         shareTxtFile("synapse-resposta-${txtStamp()}.txt", text)
+    }
+
+    /**
+     * Compartilhar texto nativo (v1.7.0): abre a tela de envio do
+     * Android com o TEXTO da resposta (WhatsApp etc.), não arquivo.
+     * Salvar como TXT continua disponível no menu da mensagem.
+     */
+    fun shareText(text: String) {
+        if (text.isBlank()) return
+        val app = getApplication<Application>()
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        val chooser = Intent.createChooser(intent, "Compartilhar resposta").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { app.startActivity(chooser) }
+            .onFailure { e -> Log.e("Synapse", "Falha ao compartilhar texto", e) }
+    }
+
+    /** Nova conversa (v1.7.0): limpa só as mensagens; fatos, chaves e ajustes ficam. */
+    fun newConversation() {
+        if (_state.value.isSending) {
+            sendJob?.cancel(); sendJob = null
+            streamingText = ""; streamingStamp = 0L
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            memory.clearMessages()
+            _state.update {
+                it.copy(messages = emptyList(), toolLog = emptyList(), generationStatus = "", tab = Tab.CHAT)
+            }
+        }
+    }
+
+    /**
+     * Parar (v1.7.0): cancela o job da geração e libera a UI na hora.
+     * O texto parcial já recebido é guardado como resposta interrompida;
+     * os provedores checam o cancelamento a cada trecho do streaming.
+     */
+    fun stopGeneration() {
+        val job = sendJob ?: return
+        job.cancel()
+        sendJob = null
+        val partial = streamingText.trim()
+        streamingText = ""
+        streamingStamp = 0L
+        _state.update { it.copy(isSending = false, generationStatus = "") }
+        viewModelScope.launch(Dispatchers.IO) {
+            if (partial.isNotBlank()) {
+                memory.addMessage(ChatMessage("synapse", partial + "\n\n_[Geração interrompida]_"))
+            }
+            _state.update { it.copy(messages = memory.messages.toList(), isSending = false, generationStatus = "") }
+        }
+    }
+
+    /**
+     * Regenerar (v1.7.0): apaga as respostas depois do último pedido
+     * do usuário e responde de novo, sem duplicar a mensagem dele.
+     * Anexo não é reenviado (ele vale para uma mensagem só).
+     */
+    fun regenerateLast() {
+        if (_state.value.isSending) return
+        val lastAi = _state.value.messages.lastOrNull { it.role == "synapse" } ?: return
+        if (lastAi.model.isBlank() && !lastAi.isError) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val userText = memory.truncateAfterLastUser() ?: return@launch
+            val clean = userText.substringBefore("\n[Arquivo anexado:").trim()
+            _state.update { it.copy(messages = memory.messages.toList()) }
+            withContext(Dispatchers.Main) { startSend(clean, addUserMessage = false) }
+        }
     }
 
     /**
@@ -456,10 +536,13 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun sendMessage(rawText: String) {
+    fun sendMessage(rawText: String) = startSend(rawText, addUserMessage = true)
+
+    private fun startSend(rawText: String, addUserMessage: Boolean) {
         val text = rawText.trim()
         if (text.isEmpty() || _state.value.isSending) return
-        viewModelScope.launch {
+        sendJob = viewModelScope.launch {
+            try {
             // Anexo vale para UMA mensagem: pega agora e limpa na hora —
             // o conteúdo do arquivo nunca vai para o MemoryStore, só o
             // nome dele aparece no balão do usuário.
@@ -470,8 +553,8 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             }
             val displayText = if (attachment == null) text
             else "$text\n[Arquivo anexado: ${attachment.name}]"
-            addMessage(ChatMessage("user", displayText))
-            _state.update { it.copy(isSending = true) }
+            if (addUserMessage) addMessage(ChatMessage("user", displayText))
+            _state.update { it.copy(isSending = true, generationStatus = "Pensando…") }
             val attachmentBlock = if (attachment == null) {
                 ""
             } else {
@@ -525,19 +608,19 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
                 addSynapseMessage(replies.joinToString("\n"))
-                _state.update { it.copy(isSending = false) }
+                _state.update { it.copy(isSending = false, generationStatus = "") }
                 return@launch
             }
 
             if (!needsAi) {
-                _state.update { it.copy(isSending = false) }
+                _state.update { it.copy(isSending = false, generationStatus = "") }
                 return@launch
             }
 
             // --- AI chat: pick a model (manual chip or router) and a provider. ---
             val resolved = resolveModelAndKey(text)
             if (resolved == null) {
-                _state.update { it.copy(isSending = false) }
+                _state.update { it.copy(isSending = false, generationStatus = "") }
                 return@launch
             }
             val (model, apiKey, provider) = resolved
@@ -548,9 +631,9 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             currentTurnSkills = skillSystem.routed
 
             // Research mode: up to 3 sequential passes (split -> answer -> synthesize).
-            if (AiRouter.isResearchTask(text)) {
+            if (AiRouter.shouldUseResearchMode(text)) {
                 if (runResearchMode(model, apiKey, provider, text, skillSystem, attachmentBlock)) {
-                    _state.update { it.copy(isSending = false) }
+                    _state.update { it.copy(isSending = false, generationStatus = "") }
                     return@launch
                 }
                 // No sub-questions found: fall through to normal chat.
@@ -559,7 +642,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
             // Multi-step mode: plan -> act -> observe -> summary.
             if (AiRouter.isMultiStepRequest(text)) {
                 if (runPlanMode(model, apiKey, provider, text, skillSystem, attachmentBlock)) {
-                    _state.update { it.copy(isSending = false) }
+                    _state.update { it.copy(isSending = false, generationStatus = "") }
                     return@launch
                 }
                 // Empty plan: fall through to normal chat.
@@ -567,7 +650,10 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
             // Normal chat, with the tool-calling loop.
             runChatWithTools(model, apiKey, provider, skillSystem, attachmentBlock)
-            _state.update { it.copy(isSending = false) }
+            _state.update { it.copy(isSending = false, generationStatus = "") }
+            } catch (_: CancellationException) {
+                // Parar já liberou a UI e guardou o parcial em stopGeneration().
+            }
         }
     }
 
@@ -584,11 +670,17 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
     private suspend fun buildSkillSystem(text: String): SkillSystem {
         val state = _state.value
-        val routed = if (state.autoSkills) {
-            SkillRouter.route(text, SkillRouter.taskTypeFor(text))
+        val taskType = SkillRouter.taskTypeFor(text)
+        // v1.7.0 velocidade: conversa curta/comum não carrega corpo de
+        // skill; chat comum usa no máximo 1, código/pesquisa/plano até 2.
+        val routedAll = if (state.autoSkills && text.trim().length >= 24) {
+            SkillRouter.route(text, taskType)
         } else {
             emptyList()
         }
+        val routed = routedAll.take(
+            if (taskType == com.meuapp.skills.TaskType.CHAT) 1 else 2
+        )
         val bodies = withContext(Dispatchers.IO) {
             routed.mapNotNull { scored ->
                 SkillRegistry.loadBody(getApplication<Application>().assets, scored.skill.slug)
@@ -609,26 +701,23 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
     /** Verified free models available for the automatic 429 fallback, in preference order. */
     private fun freeFallbackCandidates(excludeId: String): List<ResolvedModel> {
-        // Free fallback chain, best first: Nemotron Ultra via NVIDIA
-        // (generous limit), Ultra via OpenRouter, Super VL via NVIDIA,
-        // Super VL via OpenRouter, Muse Ember, then Gemini Flash.
-        // Never a paid model.
+        // Free fallback chain, fastest first (v1.7.0). Never a paid model.
         val out = mutableListOf<ResolvedModel>()
         fun add(id: String, key: String) {
             ModelCatalog.byId(id)?.takeIf { it.id != excludeId }?.let { model ->
                 providers[model.providerId]?.let { out.add(ResolvedModel(model, key, it)) }
             }
         }
-        if (settings.hasNvidiaKey) {
-            add("nvidia/nemotron-3-ultra-550b-a55b", settings.nvidiaApiKey)
-            add("nvidia/nemotron-3.5-super-vl-120b-a12b", settings.nvidiaApiKey)
-        }
+        // v1.7.0: fallback rápido primeiro. Ultra (550B, lento) só no fim
+        // da fila — 429 não pode virar espera dobrada no modelo gigante.
+        if (settings.hasNvidiaKey) add("nvidia/nemotron-3.5-super-vl-120b-a12b", settings.nvidiaApiKey)
+        if (settings.hasGeminiKey) add("gemini-3.8-flash", settings.geminiApiKey)
         if (settings.hasOpenRouterKey) {
-            add("nvidia/nemotron-3-ultra-550b-a55b:free", settings.openRouterApiKey)
             add("nvidia/nemotron-3.5-super-vl:free", settings.openRouterApiKey)
             add("meta/muse-ember-1.1:free", settings.openRouterApiKey)
         }
-        if (settings.hasGeminiKey) add("gemini-3.8-flash", settings.geminiApiKey)
+        if (settings.hasNvidiaKey) add("nvidia/nemotron-3-ultra-550b-a55b", settings.nvidiaApiKey)
+        if (settings.hasOpenRouterKey) add("nvidia/nemotron-3-ultra-550b-a55b:free", settings.openRouterApiKey)
         return out
     }
 
@@ -753,6 +842,7 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
      * que começou a rodar e devolve o índice dela, para [logToolDone]
      * atualizar a mesma linha quando terminar. */
     private fun logToolStart(call: ToolCall): Int {
+        _state.update { it.copy(generationStatus = "Usando ferramenta: ${describeToolCall(call)}") }
         var index = -1
         _state.update { state ->
             index = state.toolLog.size
@@ -1249,21 +1339,33 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
     private fun beginStreaming(modelLabel: String) {
         streamingStamp = System.currentTimeMillis()
+        streamingText = ""
+        lastStreamingUiUpdate = 0L
         val placeholder = ChatMessage("synapse", "", time = streamingStamp, model = modelLabel)
-        _state.update { it.copy(messages = it.messages + placeholder) }
+        _state.update {
+            it.copy(messages = it.messages + placeholder, generationStatus = "Pensando…")
+        }
     }
 
     private fun updateStreaming(partial: String, modelLabel: String) {
+        if (streamingStamp == 0L || !_state.value.isSending) return
+        streamingText = partial
+        // v1.7.0: no máximo ~12 atualizações de tela por segundo no
+        // streaming; o texto final sempre substitui o placeholder.
+        val now = System.currentTimeMillis()
+        if (now - lastStreamingUiUpdate < 80L) return
+        lastStreamingUiUpdate = now
         _state.update { state ->
             val msgs = state.messages
             val idx = msgs.indexOfLast { it.time == streamingStamp && it.role == "synapse" }
             if (idx >= 0) {
                 val updated = msgs.toMutableList()
                 updated[idx] = updated[idx].copy(text = partial, model = modelLabel)
-                state.copy(messages = updated)
+                state.copy(messages = updated, generationStatus = "Escrevendo…")
             } else {
                 state.copy(
-                    messages = msgs + ChatMessage("synapse", partial, time = streamingStamp, model = modelLabel)
+                    messages = msgs + ChatMessage("synapse", partial, time = streamingStamp, model = modelLabel),
+                    generationStatus = "Escrevendo…"
                 )
             }
         }
@@ -1289,10 +1391,12 @@ class SynapseViewModel(application: Application) : AndroidViewModel(application)
 
     /** Error replies (quota, invalid key, model not found): rendered as an error card, not a plain bubble. */
     private suspend fun addSynapseErrorMessage(text: String) {
+        streamingText = ""
         addMessage(ChatMessage("synapse", text, isError = true))
     }
 
     private suspend fun addSynapseMessage(text: String, modelLabel: String) {
+        streamingText = ""
         // Model replies carry the skills auto-activated for this turn.
         val skillsLabel = currentTurnSkills.joinToString(" • ") { it.name }
         addMessage(ChatMessage("synapse", text, model = modelLabel, skills = skillsLabel))

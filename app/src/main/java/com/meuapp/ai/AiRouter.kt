@@ -64,6 +64,18 @@ object AiRouter {
         return researchKeywords.any { lower.contains(it) }
     }
 
+    /**
+     * v1.7.0: modo pesquisa faz até 3 chamadas ao modelo, então só entra
+     * quando o pedido é claramente profundo. "Analise isso" curto vai no
+     * chat normal, rápido, em uma chamada só.
+     */
+    fun shouldUseResearchMode(text: String): Boolean {
+        if (!isResearchTask(text)) return false
+        val lower = text.lowercase()
+        val strong = listOf("pesquise", "detalhadamente", "em detalhes", "compare", "comparar")
+        return text.trim().length >= 90 || strong.any { lower.contains(it) }
+    }
+
     private val multiStepKeywords = listOf(
         "criar app", "criar um app", "crie um app", "criar jogo",
         "criar um jogo", "crie um jogo", "crie um site", "criar um site",

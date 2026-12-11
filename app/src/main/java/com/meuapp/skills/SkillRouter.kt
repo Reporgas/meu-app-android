@@ -21,7 +21,7 @@ object SkillRouter {
     const val MAX_SKILLS = 2
 
     /** Max characters of a skill body injected into the system prompt. */
-    const val MAX_BODY_CHARS = 4000
+    const val MAX_BODY_CHARS = 1800
 
     private val categoryForTask: Map<TaskType, String> = mapOf(
         TaskType.CODE to "Programação",

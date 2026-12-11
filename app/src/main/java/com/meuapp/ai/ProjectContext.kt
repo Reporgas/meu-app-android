@@ -77,18 +77,28 @@ object ProjectContext {
     }
 
     /** Histórico máximo enviado ao Ultra (caracteres somados). */
-    const val MAX_HISTORY_CHARS_ULTRA = 120_000
+    const val MAX_HISTORY_CHARS_ULTRA = 60_000
+
+    /** Orçamento de histórico para modelos comuns (v1.7.0): conversa longa não pesa cada chamada. */
+    const val MAX_HISTORY_CHARS = 30_000
+    const val MAX_HISTORY_MESSAGES = 12
+    const val MAX_HISTORY_MESSAGES_ULTRA = 24
 
     fun isUltra(model: AiModel): Boolean = "ultra" in model.id
 
-    /** Histórico a enviar: Ultra recebe mais (até 40 msgs), os outros, 10. */
+    /**
+     * Histórico a enviar (v1.7.0): limitado por mensagens E caracteres.
+     * Ultra recebe mais, mas não a conversa inteira; os fatos salvos
+     * continuam indo no prompt do sistema. A última mensagem sempre vai.
+     */
     fun selectHistory(model: AiModel, messages: List<ChatMessage>): List<ChatMessage> {
-        if (!isUltra(model)) return messages.takeLast(10)
-        val recent = messages.takeLast(40)
+        val maxMessages = if (isUltra(model)) MAX_HISTORY_MESSAGES_ULTRA else MAX_HISTORY_MESSAGES
+        val maxChars = if (isUltra(model)) MAX_HISTORY_CHARS_ULTRA else MAX_HISTORY_CHARS
+        val recent = messages.takeLast(maxMessages)
         var total = 0
         val kept = ArrayDeque<ChatMessage>()
         for (msg in recent.reversed()) {
-            if (kept.isNotEmpty() && total + msg.text.length > MAX_HISTORY_CHARS_ULTRA) break
+            if (kept.isNotEmpty() && total + msg.text.length > maxChars) break
             kept.addFirst(msg)
             total += msg.text.length
         }

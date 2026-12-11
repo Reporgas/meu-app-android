@@ -1,7 +1,9 @@
 package com.meuapp.ai
 
 import com.meuapp.data.ChatMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -86,6 +88,7 @@ class NvidiaProvider : AiProvider {
             val accumulated = StringBuilder()
             connection.inputStream.bufferedReader().useLines { lines ->
                 for (line in lines) {
+                    ensureActive()
                     val data = line.trim()
                     if (!data.startsWith("data:")) continue
                     val json = data.removePrefix("data:").trim()
@@ -110,7 +113,9 @@ class NvidiaProvider : AiProvider {
             } else {
                 Result.success(text)
             }
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
             Result.failure(
                 Exception("Não consegui falar com o ${model.displayName} agora: ${e.message ?: "sem conexão"}. Verifique a internet e tente de novo.")
             )
